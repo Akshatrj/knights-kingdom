@@ -1,6 +1,7 @@
 import argparse
 import csv
 import json
+import math
 import os
 import time
 from pathlib import Path
@@ -28,7 +29,12 @@ def telemetry(path=None):
 
 
 def nonnegative(value):
-    if isinstance(value, (int, float)) and not isinstance(value, bool) and value >= 0:
+    if (
+        isinstance(value, (int, float))
+        and not isinstance(value, bool)
+        and math.isfinite(value)
+        and value >= 0
+    ):
         return value
     return None
 

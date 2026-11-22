@@ -1,4 +1,5 @@
 import json
+import math
 import os
 import secrets
 import stat
@@ -73,7 +74,7 @@ class Config:
             _ = parts.port
         except ValueError:
             raise EdgeError("Invalid server port") from None
-        if self.timeout <= 0:
+        if not math.isfinite(self.timeout) or self.timeout <= 0:
             raise EdgeError("Timeout must be positive")
         self.base = self.base.rstrip("/")
 

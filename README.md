@@ -7,7 +7,7 @@ Adapted from [android-llm-server](https://github.com/ankamteja/android-llm-serve
 Charan Teja Ankam, upstream commit `2a858ab4c02300091cdb92a6fd6b0e39bafa27da`.
 The original [MIT LICENSE](LICENSE) is preserved. The shared target repository is
 [Akshatrj/knights-kingdom](https://github.com/Akshatrj/knights-kingdom), branch
-`codex/realme6pro-mvp`. The remote was empty when cloned; the prototype is being published as its first implementation.
+`codex/realme6pro-mvp`. The remote was empty when cloned; this prototype is its first implementation.
 
 ## Run the Mac demo now
 

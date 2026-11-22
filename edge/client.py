@@ -1,4 +1,5 @@
 import argparse
+import http.client
 import json
 import time
 import urllib.error
@@ -18,13 +19,14 @@ class Client:
         self.opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
 
     def request(self, path, body=None, key=None, text=False):
+        headers = {"Content-Type": "application/json"}
+        auth = self.config.key if key is None else key
+        if auth:
+            headers["Authorization"] = "Bearer " + auth
         req = urllib.request.Request(
             self.config.base + path,
             data=json.dumps(body).encode() if body is not None else None,
-            headers={
-                "Authorization": "Bearer " + (self.config.key if key is None else key),
-                "Content-Type": "application/json",
-            },
+            headers=headers,
         )
         try:
             with self.opener.open(req, timeout=self.config.timeout) as r:
@@ -49,7 +51,7 @@ class Client:
             ) from None
         except (ValueError, UnicodeError):
             raise EdgeError("Malformed response: invalid JSON or text") from None
-        except OSError:
+        except (OSError, http.client.HTTPException):
             raise EdgeError("Network connection interrupted") from None
 
     def health(self):

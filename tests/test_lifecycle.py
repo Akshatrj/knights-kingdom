@@ -3,7 +3,6 @@ import json
 import os
 import socket
 import sys
-from pathlib import Path
 
 import pytest
 
@@ -87,4 +86,23 @@ def test_stale_pid_never_kills_other_process(lifecycle):
     state.mkdir(exist_ok=True)
     (state / "server.json").write_text(json.dumps({"pid": os.getpid(), "token": "stale"}))
     assert "stale PID" in server.stop()["note"]
-    assert Path(f"/dev/fd/{sys.stdout.fileno()}")  # Test process is still alive.
+    assert os.getpid() > 1  # Test process is still alive.
+
+
+def test_lifecycle_refuses_occupied_port(monkeypatch, lifecycle):
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", int(os.environ["LLM_PORT"])))
+        listener.listen()
+        with pytest.raises(EdgeError, match="port already in use"):
+            server.start()
+
+
+def test_lifecycle_ram_gate(monkeypatch, lifecycle):
+    original = server.model_info(None)
+    monkeypatch.setattr(server, "model_info", lambda _: {**original, "min_available_mb": 3072})
+    monkeypatch.setattr(server, "collect", lambda: {"available_ram_mb": 1000})
+    with pytest.raises(EdgeError, match="Insufficient available RAM"):
+        server.start()
+    monkeypatch.setattr(server, "collect", lambda: {"available_ram_mb": None})
+    with pytest.raises(EdgeError, match="requires measured available RAM"):
+        server.start()

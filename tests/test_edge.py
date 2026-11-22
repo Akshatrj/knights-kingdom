@@ -369,3 +369,76 @@ def test_installer_refuses_mac():
     )
     assert proc.returncode == 1
     assert "Termux" in proc.stderr
+
+
+def test_nonfinite_measurements_and_timeout_are_rejected():
+    assert nonnegative(float("nan")) is None
+    assert nonnegative(float("inf")) is None
+    with pytest.raises(EdgeError, match="Timeout"):
+        Config("http://localhost:8081", KEY, float("nan"))
+
+
+@pytest.mark.parametrize("kind", ["redirect", "truncated", "bad-shape", "bad-timings"])
+def test_client_unexpected_http_responses(kind):
+    class FaultHandler(BaseHTTPRequestHandler):
+        def log_message(self, *_):
+            pass
+
+        def do_POST(self):
+            if kind == "redirect":
+                self.send_response(302)
+                self.send_header("Location", "http://example.invalid/collect")
+                self.end_headers()
+            elif kind == "truncated":
+                self.send_response(200)
+                self.send_header("Content-Length", "200")
+                self.end_headers()
+                self.wfile.write(b"{")
+            else:
+                data = (
+                    {}
+                    if kind == "bad-shape"
+                    else {"choices": [{"message": {"content": "ok"}}], "timings": [42]}
+                )
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(json.dumps(data).encode())
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), FaultHandler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        client = Client(Config(f"http://127.0.0.1:{server.server_port}", KEY, 1))
+        with pytest.raises(EdgeError):
+            client.chat("private", model="fixture")
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(3)
+
+
+def test_downloader_storage_gate(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from edge import models
+
+    monkeypatch.setattr(models.shutil, "disk_usage", lambda _: SimpleNamespace(free=0))
+    with pytest.raises(EdgeError, match="disk space"):
+        download({"size": 8, "sha256": "0" * 64}, tmp_path / "model.gguf")
+
+
+def test_preflight_shell_wrapper_is_read_only(tmp_path):
+    import shutil
+
+    shutil.copytree(ROOT / "edge", tmp_path / "edge", ignore=shutil.ignore_patterns("__pycache__"))
+    shutil.copytree(ROOT / "scripts", tmp_path / "scripts")
+    shutil.copytree(ROOT / "tests/fixtures", tmp_path / "fixtures")
+    before = {str(p.relative_to(tmp_path)) for p in tmp_path.rglob("*")}
+    proc = subprocess.run(
+        ["bash", "scripts/preflight-termux.sh", "--fixture", "fixtures/realme.json"],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+    )
+    assert proc.returncode == 0
+    assert json.loads(proc.stdout)["source"] == "SIMULATED fixture"
+    assert {str(p.relative_to(tmp_path)) for p in tmp_path.rglob("*")} == before
