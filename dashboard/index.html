@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Junkyard Edge AI</title><link rel="stylesheet" href="/style.css"><script src="/app.js" defer></script></head>
+<body><main><header><span class="eyebrow">OLD HARDWARE. LOCAL INTELLIGENCE.</span><h1>Junkyard <em>Edge AI</em></h1>
+<p>A small language model, running on a repurposed phone.</p></header>
+<div id="mode" class="banner">Connecting — hardware evidence pending</div>
+<section class="grid" aria-label="Telemetry">
+<article><span>Connection</span><strong id="connection">Unknown</strong></article>
+<article><span>Active model</span><strong id="model">Unavailable</strong></article>
+<article><span>Last request</span><strong id="latency">Unavailable</strong></article>
+<article><span>Generation</span><strong id="speed">Unavailable</strong></article>
+<article><span>Device available RAM · snapshot</span><strong id="ram">Unavailable</strong></article>
+<article><span>Battery temperature · not CPU</span><strong id="battery">Unavailable</strong></article>
+<article><span>Dashboard uptime · not server</span><strong id="uptime">0 s</strong></article>
+<article><span>Observed errors</span><strong id="errors">0</strong></article>
+</section><p id="snapshot" class="muted">No device telemetry snapshot supplied.</p>
+<section class="console"><h2>Send a request</h2><p class="muted">One request at a time. Prompts and replies are not saved.</p>
+<form id="chat"><label for="prompt">Prompt</label><textarea id="prompt" rows="3" maxlength="4000" required placeholder="Explain why local inference can be useful."></textarea>
+<button id="send">Generate response <span>↗</span></button></form><pre id="answer" aria-live="polite">Ready when the server is connected.</pre></section>
+<footer>CPU baseline · Qwen3 · llama.cpp · No cloud inference provider<br>Realme performance, memory stability and remote access require physical-device validation.</footer>
+</main></body></html>

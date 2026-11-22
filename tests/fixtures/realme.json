@@ -1,0 +1,10 @@
+{
+  "android_release": "11",
+  "android_sdk": "30",
+  "architecture": "aarch64",
+  "meminfo": "MemTotal: 6000000 kB\nMemAvailable: 2621440 kB\n",
+  "storage_free_mb": 8000,
+  "binaries": {"pkg": "/fixture/bin/pkg", "llama-cli": null, "llama-server": null},
+  "models": {"Qwen_Qwen3-0.6B-Q4_K_M.gguf": false},
+  "battery": {"temperature": 32.5}
+}

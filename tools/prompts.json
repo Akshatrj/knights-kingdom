@@ -1,0 +1,7 @@
+[
+  {"id": "factual", "prompt": "What is the capital of India? Answer in one sentence. /no_think"},
+  {"id": "reasoning", "prompt": "A box has 3 red and 2 blue balls. How many balls remain after removing 2? Answer briefly. /no_think"},
+  {"id": "summarization", "prompt": "Summarize in one sentence: An old Android phone runs a small language model locally. A laptop sends requests over USB. No cloud AI provider performs inference. /no_think"},
+  {"id": "code", "prompt": "Write a Python function that returns the larger of two numbers. Return only code. /no_think"},
+  {"id": "instruction", "prompt": "Return exactly three words: local private inference /no_think"}
+]
