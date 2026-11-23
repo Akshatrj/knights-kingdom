@@ -3,6 +3,7 @@
 import argparse
 import json
 import os
+import platform
 import statistics
 from pathlib import Path
 
@@ -53,7 +54,7 @@ def rank(rows):
     )
 
 
-def run(device, profile, trials, fixture):
+def run(device, profile, trials, fixture, mac_local=False):
     candidates = recommendations(device)
     selected = next((item for item in candidates if item["profile"] == profile), None)
     if selected is None:
@@ -81,8 +82,11 @@ def run(device, profile, trials, fixture):
     }
     if fixture:
         return output  # Fixtures test recommendations without inventing speed or latency.
-    if not device["android_sdk"] or device["architecture"] not in ("aarch64", "arm64"):
-        raise EdgeError("Actual tuning runs on ARM64 Android. Use --fixture for a Mac rehearsal.")
+    if not device["android_sdk"] and not (mac_local and platform.system() == "Darwin"):
+        raise EdgeError("Use ARM64 Android, --mac-local on Mac, or --fixture for simulation")
+    if device["architecture"] not in ("aarch64", "arm64"):
+        raise EdgeError("Use an ARM64 device or --fixture")
+
     if server.status()["running"]:
         raise EdgeError("Stop the existing managed server before tuning")
     old = {k: os.environ.get(k) for k in ("LLM_MODEL_ID", "LLM_CTX", "LLM_THREADS", "LLM_HOST")}
@@ -99,7 +103,11 @@ def run(device, profile, trials, fixture):
                 client = Client(Config.env())
                 client.config.base = f"http://127.0.0.1:{state['port']}"
                 rows = benchmark.run(
-                    client, context=context, threads=threads, trials=trials, device="Termux"
+                    client,
+                    context=context,
+                    threads=threads,
+                    trials=trials,
+                    device="Mac" if mac_local else "Termux",
                 )
             finally:
                 server.stop()
@@ -115,8 +123,8 @@ def run(device, profile, trials, fixture):
     modes = {
         row.get("execution_mode") for result in output["comparisons"] for row in result["requests"]
     }
-    if modes == {"REAL_DEVICE"}:
-        output["mode"] = "REAL_DEVICE"
+    if modes in ({"REAL_DEVICE"}, {"MAC_LOCAL"}):
+        output["mode"] = next(iter(modes))
         if len(output["comparisons"]) == 2:
             output["best"] = rank(output["comparisons"])
     elif modes == {"SIMULATED"}:
@@ -127,13 +135,14 @@ def run(device, profile, trials, fixture):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--fixture")
+    parser.add_argument("--mac-local", action="store_true", help="Measure the local Mac CPU")
     parser.add_argument("--model", default=manifest()["default"])
     parser.add_argument("--trials", type=int, choices=range(1, 6), default=2)
     parser.add_argument("--output", type=Path)
     parser.add_argument("--report-dir", type=Path, help="Optional CSV/JSON/Markdown comparison")
     args = parser.parse_args()
     try:
-        output = run(collect(args.fixture), args.model, args.trials, args.fixture)
+        output = run(collect(args.fixture), args.model, args.trials, args.fixture, args.mac_local)
         path = args.output or result_path()
         path.parent.mkdir(parents=True, exist_ok=True)
         atomic_json(path, output)

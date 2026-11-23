@@ -19,6 +19,8 @@ def sources():
         "dashboard/GALLERY-ATTRIBUTION.md",
         "dashboard/GALLERY-LICENSE",
         "docs/TOMORROW_REALME_RUNBOOK.md",
+        "docs/DEMO_2026-11-29.md",
+        "docs/FINAL_PRE_DEVICE_AUDIT.md",
         "README.md",
         "LICENSE",
         "Makefile",

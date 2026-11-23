@@ -18,7 +18,7 @@ from datetime import datetime, UTC
 from pathlib import Path
 
 from .config import private_dir
-from .preflight import command, mem_available
+from .preflight import available_ram, command
 
 FIELDS = (
     "schema_version",
@@ -407,12 +407,11 @@ class DeviceTelemetry:
             self.stop.wait(30)
 
     def sample(self, phase):
-        ram = None
-        if self.android:
-            try:
-                ram = mem_available(Path("/proc/meminfo").read_text())
-            except OSError:
-                pass
+        ram = (
+            available_ram()
+            if self.android or self.context.get("execution_mode") == "MAC_LOCAL"
+            else None
+        )
         return {
             f"ram_{phase}_mb": ram,
             "battery_temperature_c": self.battery,

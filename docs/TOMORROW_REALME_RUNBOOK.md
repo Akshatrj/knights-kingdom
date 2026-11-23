@@ -1,137 +1,148 @@
 # Realme 6 Pro first run
 
-Start with **Qwen3 1.7B Q4_K_M on CPU**, four threads, context 1024 and a loopback server.
-The phone's installed Android version, RAM and thermal limits still need measurement.
+Start with **Qwen3 1.7B Q4_K_M**, CPU only, four threads, context 1024. The phone's Android
+version, RAM, package compatibility and performance will be measured on the device.
 
-Install [Termux from F-Droid](https://f-droid.org/packages/com.termux/) using Android’s
-normal installer. Android 7+ and an ARM64 Termux userland are required for this project.
-Keep Play Protect and package verification enabled. For battery telemetry, install the
-[F-Droid Termux:API app](https://f-droid.org/packages/com.termux.api/) and run
-`pkg install termux-api`. Match the signing source of Termux and its plugin.
+## Transfer over USB
 
-## USB transfer from the Mac
-
-Use a trusted USB data cable and [Android platform-tools](https://developer.android.com/tools/releases/platform-tools).
-Authorize only this Mac. Wait until Mac-side model verification succeeds before copying a file.
-Confirm available storage first. If staging both models in Downloads and copying both into
-Termux, leave at least 6.5 GB free or transfer and remove each staged file individually.
+On the Mac, use the staged bundle and Android platform-tools. Authorize the trusted Mac through
+the phone's normal USB debugging prompt. Keep Android package verification and security settings
+enabled. If USB debugging is unavailable, use a trusted file transfer to the same Downloads folder.
 
 ```bash
 cd /Users/abhishekdhull/Documents/ChatGPT/Knights/knights-kingdom
-python3 tools/package_phone.py
-shasum -a 256 output/junkyard-edge-ai.tar.gz
-adb devices
-adb push output/junkyard-edge-ai.tar.gz /sdcard/Download/
-adb push "$HOME/Models/JunkyardEdgeAI/Qwen_Qwen3-1.7B-Q4_K_M.gguf" /sdcard/Download/
-# Optional 3B, after getting the baseline to work
-adb push "$HOME/Models/JunkyardEdgeAI/Qwen2.5-3B-Instruct-Q4_K_M.gguf" /sdcard/Download/
+ADB="$PWD/output/readiness/platform-tools/platform-tools/adb"
+"$ADB" devices -l
+(cd output/readiness/offline && shasum -a 256 -c SHA256SUMS)
+"$ADB" push output/readiness/offline/SHA256SUMS /sdcard/Download/
+"$ADB" push output/readiness/offline/com.termux_1022.apk /sdcard/Download/
+"$ADB" push output/readiness/offline/termux-aarch64-packages.tar.gz /sdcard/Download/
+"$ADB" push output/readiness/offline/junkyard-edge-ai.tar.gz /sdcard/Download/
+"$ADB" push "$HOME/Models/JunkyardEdgeAI/Qwen_Qwen3-1.7B-Q4_K_M.gguf" /sdcard/Download/
+# Optional after the 1.7B baseline succeeds
+"$ADB" push "$HOME/Models/JunkyardEdgeAI/Qwen2.5-3B-Instruct-Q4_K_M.gguf" /sdcard/Download/
 ```
 
-No GitHub credentials, API keys or model weights are included in the source archive.
-On first run, use these ten Termux commands. If the project directory already exists, choose a
-new path before extracting.
+Use the official [F-Droid Termux](https://f-droid.org/packages/com.termux/) distribution.
+The offline APK is F-Droid-signed Termux 0.119.0-beta.3 (1022) with an embedded ARM64 bootstrap.
+Install it with the normal installer on a fresh phone, or use an already functional compatible
+F-Droid Termux. Keep an existing app from another signing source in place and use its trusted
+online package path if needed. If device policy blocks the normal install, stop there.
+Keep optional Termux:API from the same signing source as Termux.
+
+In Termux, grant storage access via the normal prompt. Use a new project directory if the
+one below already contains work. Verify the source archive and package repository before
+extracting. Without ADB, copy the four listed artifacts to Downloads through a trusted channel.
+The per-package inventory is optional to copy.
 
 ```bash
-getprop ro.build.version.release
-uname -m
 termux-setup-storage
-sha256sum ~/storage/downloads/junkyard-edge-ai.tar.gz
-mkdir -p ~/junkyard-edge-ai ~/models
-tar -xzf ~/storage/downloads/junkyard-edge-ai.tar.gz -C ~/junkyard-edge-ai
+cd ~/storage/downloads
+sha256sum -c SHA256SUMS --ignore-missing
+mkdir -p ~/junkyard-edge-ai
+tar -xzf junkyard-edge-ai.tar.gz -C ~/junkyard-edge-ai
+tar -xzf termux-aarch64-packages.tar.gz -C "$HOME"
 cd ~/junkyard-edge-ai
-bash scripts/install-termux.sh
-cp ~/storage/downloads/Qwen_Qwen3-1.7B-Q4_K_M.gguf ~/models/
-bash scripts/download-model.sh --model qwen3-1.7b --verify
+bash scripts/install-termux.sh --offline "$HOME/termux-offline"
 ```
 
-After the fourth command, compare the archive SHA256 to the Mac. Stop on a mismatch.
-The final command checks exact size, GGUF magic and SHA256 without downloading.
-The scripts use `~/models` by default. Override the directory with `EDGE_MODEL_DIR` if needed.
-Once verified, remove the staged copy from Downloads to recover storage.
+Check that the APK, project archive, and package archive each report OK. Compare the Mac's
+checksum file separately if transferring across an untrusted channel. The installer uses the
+phone's existing APT trust keys and a temporary local source configuration. The bundle targets
+the staged bootstrap. Different Termux package states can need other packages. If offline
+verification or resolution fails, use `bash scripts/install-termux.sh` on trusted Wi-Fi.
+Keep signature checks enabled. Leave roughly 3 GB free after staging 1.7B to allow the private
+copy and package installation. More free space is needed if staging both models.
 
-### Private GitHub alternative
-
-Authenticated HTTPS listed the branch refs on the Mac. A credential-free probe failed at the
-username prompt, as expected for a private repository. Termux can use HTTPS Git with a
-compatible Git package, internet access and a collaborator credential that grants read access to
-this repository. A physical Termux clone has not been tested. Never paste a token into the URL
-or configure a plaintext credential helper. If the token cannot read a collaborator-owned repo,
-use USB. [GitHub clone troubleshooting](https://docs.github.com/en/repositories/creating-and-managing-repositories/troubleshooting-cloning-errors).
+## One-command validation and startup
 
 ```bash
-pkg install git
-git -c credential.helper= clone https://github.com/Akshatrj/knights-kingdom.git ~/junkyard-edge-ai
+bash scripts/day1-smoke-test.sh --keep-running
 ```
 
-## Smoke test and first real receipt
+The command checks ARM64 Android and resources, finds the pinned file under `~/models` or imports
+it from shared Downloads, and validates the size, GGUF header and SHA256 before exposing it.
+It runs CPU generation, verifies missing and wrong keys return 401 and a valid key returns 200,
+then saves the successful `REAL_DEVICE` receipt in `output/day1-smoke.json` and the Flight Recorder
+timeline. It reports PASS/FAIL/SKIP for each stage. The server is left on loopback after PASS
+when `--keep-running` is present. Otherwise it stops. Use `--import-from DIRECTORY` for a different
+staging folder. After verification, you can remove the shared copy to recover its size.
+
+Use `bash scripts/stop-server.sh` before changing bindings or profiles.
+Request 3B with `bash scripts/day1-smoke-test.sh --model qwen2.5-3b --keep-running`.
+If measured RAM is below the 3B gate, that command selects 1.7B and verifies its GGUF separately.
+If RAM is also below the 1.7B gate, the command stops. Integrity and startup failures remain
+visible. An explicit `LLM_MODEL` path disables selection of a different file.
+Default estimated gates are 2,560 MiB for 1.7B and 3,584 MiB for 3B at context 1024.
+If the 3B backend later fails for uncertain reasons, review diagnostics and choose 1.7B manually.
+
+## Mac connection on a trusted LAN, with ADB fallback
+
+After a loopback smoke pass, stop it and start the authenticated LAN test. Replace the placeholder
+with the phone's Wi-Fi IPv4 address shown in Android's network details.
 
 ```bash
-bash scripts/preflight-termux.sh --battery
-bash scripts/day1-smoke-test.sh
+bash scripts/stop-server.sh
+bash scripts/day1-smoke-test.sh --lan PHONE_WIFI_IP --keep-running
+```
+
+On the Mac, pair the printed phone key privately. The phone key is stored at
+`~/.config/junkyard-edge/api-key`. If you display it to yourself for pairing, keep it off
+recordings and screenshots. In Mac Terminal use this Bash block and paste the key when asked.
+The key stays in a private temporary file and does not enter shell history.
+
+```bash
+bash
+umask 077
+PAIR_DIR=$(mktemp -d)
+read -rsp 'Paste phone API key: ' JUNKYARD_PAIR_KEY
+printf '\n'
+printf '%s\n' "$JUNKYARD_PAIR_KEY" > "$PAIR_DIR/api-key"
+unset JUNKYARD_PAIR_KEY
+export LLM_KEYFILE="$PAIR_DIR/api-key"
+unset LLM_API_KEY
+export LLM_BASE_URL=http://PHONE_WIFI_IP:8081
+python3 -m edge.client --auth-check
+python3 -m edge.client 'What is the capital of India? Answer in one sentence. /no_think'
+make dashboard
+```
+
+Use LAN only on a trusted network since HTTP carries the bearer key and prompts without TLS.
+Keep the dashboard open at [localhost:8090](http://127.0.0.1:8090). Check that the receipt says
+`REAL_DEVICE`. Mac-to-Mac LAN authentication was rehearsed. Wi-Fi isolation, Android bind access
+and actual Mac-to-phone reachability remain phone checks.
+
+If LAN fails, restart the phone command without `--lan`. On the Mac, stop any demo using
+the dashboard port, set the ADB path as in the transfer section, and use the same paired key:
+
+```bash
+"$ADB" devices -l
+"$ADB" forward --no-rebind tcp:18081 tcp:8081
+export LLM_BASE_URL=http://127.0.0.1:18081
+python3 -m edge.client --auth-check
+make dashboard
+# Afterward, stop the dashboard with Ctrl-C, then:
+"$ADB" forward --remove tcp:18081
+```
+
+For multiple devices add `-s SERIAL` before the adb subcommand. Remove the temporary key file
+when finished with `rm -- "$PAIR_DIR/api-key"; rmdir -- "$PAIR_DIR"` and stop the phone server.
+
+## Diagnostics and benchmark
+
+```bash
+mkdir -p output
+python3 -m edge.diagnostics > output/diagnostics.json
 python3 -m edge.recorder --mode REAL_DEVICE --format json > output/real-receipts.json
-```
-
-Preflight reports Android/SDK, architecture, storage and memory. The smoke test verifies the
-1.7B file, checks RAM, runs a local greeting, starts the server, checks missing/wrong/valid
-authentication and submits an authenticated generation. It then stops its server and saves
-PASS/FAIL/SKIP results in `output/day1-smoke.json`. Its API stage includes the request ID and
-phone-origin receipt. The receipt describes what local software observed. Independent hardware
-attestation is outside its scope. A missing battery or timing field stays null.
-
-To send a request from the Mac, start the server again on the phone with
-`bash scripts/start-server.sh` and run `adb forward tcp:8081 tcp:8081` from the Mac.
-Use the Realme API key as `LLM_KEYFILE` pointing to a mode-600 file on the Mac.
-Transfer it via a private trusted channel. Avoid placing the key in shared Downloads.
-Stop any Mac mock on port 8081 first. Run `make dashboard` and open
-[Edge Flight Recorder](http://127.0.0.1:8090/#flight-recorder). Send a request and choose
-JSON or CSV under **Export Evidence**. The Mac dashboard sees receipts for requests made from
-that Mac. To view all runs recorded on the phone, export there using the command above, or use
-the phone’s local dashboard.
-
-## Benchmark and next profiles
-
-```bash
-bash scripts/start-server.sh
-python3 tools/benchmark.py --context 1024 --threads 4 --trials 3 --device Realme6Pro --output output/realme-17b-t4
+python3 tools/benchmark.py --context 1024 --threads 4 --trials 1 --device Realme6Pro --output output/realme-benchmark
 bash scripts/stop-server.sh
-python3 -m edge.autotune --model qwen3-1.7b --report-dir output/auto-tune
+python3 -m edge.autotune --model qwen3-1.7b --trials 1 --report-dir output/auto-tune
 ```
 
-Auto-Tune runs the same prompts at two and four threads and ranks successful configurations by
-median backend tokens/s. It exits without taking over a running managed server. View
-[Edge Auto-Tune](http://127.0.0.1:8090/#auto-tune) in a dashboard on the phone, or transfer
-the phone's `~/.local/state/junkyard-edge/auto-tune.json` to the matching Mac directory.
-Exported timing is based on available backend fields. TTFT is blank for non-streaming tests.
+Share `output/diagnostics.json` for troubleshooting. It includes resource data, tool availability,
+smoke stage outcomes and recent typed request errors. It leaves out keys, raw error strings,
+addresses, prompts and replies. Use the dashboard Flight Recorder to export JSON or CSV.
+If RAM is tight, close ordinary apps and retry with `LLM_THREADS=2 LLM_CTX=512`. If the phone
+heats up or terminates the process, stop and let it cool. Skip 4B for the presentation.
 
-After successful 1.7B trials, optionally copy the staged 3B file into `~/models` and run:
-
-```bash
-cp ~/storage/downloads/Qwen2.5-3B-Instruct-Q4_K_M.gguf ~/models/
-bash scripts/download-model.sh --model qwen2.5-3b --verify
-bash scripts/preflight-termux.sh
-LLM_MODEL_ID=qwen2.5-3b bash scripts/start-server.sh
-python3 tools/benchmark.py --context 1024 --threads 4 --trials 3 --device Realme6Pro --output output/realme-3b-t4
-bash scripts/stop-server.sh
-```
-
-The initial estimates are 2560 MiB available for 1.7B, 3584 MiB for 3B and 4608 MiB for 4B.
-Increase the margin with `EDGE_EXTRA_RAM_MIB`, and recheck RAM before each load.
-`LLM_CTX=512`, `1024` or `2048` is supported. The 4B experiment requires stable smaller runs,
-adequate RAM after ordinary apps are closed, thermal headroom, and a verified model.
-Start with `LLM_MODEL_ID=qwen3-4b LLM_CTX=512 LLM_THREADS=2 bash scripts/start-server.sh`.
-A failed load ends the experiment. Return to the 1.7B default.
-
-## If something fails
-
-| Symptom | Action |
-|---|---|
-| Missing or stale package | Run `pkg update` and `pkg search llama`. Save the package error. |
-| Unsupported flag | Save `llama-server --version`, `llama-server --help` and `llama-cli --help`. |
-| Low RAM or signal 9 | Stop, run preflight again, close ordinary apps, retry at two threads and context 512. |
-| Low storage or bad checksum | Remove verified staging copies. Re-transfer the exact pinned file and verify again. |
-| Authentication failure | Check the key file and mode 600. The key belongs to the server you are calling. |
-| Port in use | Stop the Mac mock or old managed server. Set a matching `LLM_PORT` if needed. |
-| Background termination or heat | Keep Termux visible, stop inference and let the phone cool. |
-
-Send the failed command, sanitized error, preflight, versions, `output/day1-smoke.json`
-and a receipt if available. Keep credentials and personal prompts private.
+See [November 29 demo checklist](DEMO_2026-11-29.md).

@@ -2,6 +2,7 @@ import argparse
 import json
 import os
 import platform
+import re
 import shutil
 import subprocess
 import time
@@ -36,6 +37,25 @@ def command(args):
             args, text=True, stderr=subprocess.DEVNULL, timeout=3
         ).strip()
     except (OSError, subprocess.SubprocessError):
+        return None
+
+
+def mac_memory():
+    # This is Apple's pressure-based estimate, not Linux MemAvailable.
+    total = command(["sysctl", "-n", "hw.memsize"])
+    pressure = command(["memory_pressure", "-Q"])
+    match = re.search(r"System-wide memory free percentage: ([0-9]+)%", pressure or "")
+    total_mb = int(total) // 1024**2 if total and total.isdecimal() else None
+    available = total_mb * int(match[1]) // 100 if total_mb is not None and match else None
+    return available, total_mb
+
+
+def available_ram():
+    if platform.system() == "Darwin":
+        return mac_memory()[0]
+    try:
+        return mem_available(Path("/proc/meminfo").read_text())
+    except OSError:
         return None
 
 
@@ -76,17 +96,22 @@ def collect(fixture=None, battery=False):
                     pass
     meminfo = raw.pop("meminfo", "")
     raw.setdefault("cpu_count", None)
-    available = mem_available(meminfo)
+    available, total = mem_available(meminfo), mem_total(meminfo)
+    source = "SIMULATED fixture" if fixture else "device preflight"
+    if not fixture and platform.system() == "Darwin":
+        available, total = mac_memory()
+        source = "Mac memory_pressure estimate"
+
     raw.update(
         available_ram_mb=available,
-        total_ram_mb=mem_total(meminfo),
-        source="SIMULATED fixture" if fixture else "device preflight",
+        total_ram_mb=total,
+        source=source,
         captured_at=time.time(),
     )
     raw["battery_temperature_c"] = (raw.get("battery") or {}).get("temperature")
     warnings = []
     if available is None:
-        warnings.append("Available RAM unknown; /proc/meminfo not readable (normal on Mac)")
+        warnings.append("Available RAM unknown; check preflight support on this OS")
     elif available < model_info()["min_available_mb"]:
         warnings.append("Below the 1.7B planning threshold: close ordinary apps and recheck")
     if raw.get("storage_free_mb", 0) < 1536:

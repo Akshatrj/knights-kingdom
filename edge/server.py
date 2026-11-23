@@ -16,7 +16,7 @@ import time
 
 from .client import Client
 from .config import ROOT, Config, EdgeError, atomic_json, key_path, read_key, state_dir
-from .models import model_info, model_path, require_ram, validate
+from .models import model_info, model_path, require_ram, select_for_memory, validate
 from .preflight import collect
 from . import gateway
 
@@ -130,16 +130,24 @@ def status():
     }
 
 
-def start():
+def start(allow_fallback=False):
     with lock():
         old = load_state()
         if owned(old):
             raise EdgeError("Server already running; use status-server.sh or stop-server.sh")
         config = settings()
-        info = model_info(os.environ.get("LLM_MODEL_ID"))
+        requested = os.environ.get("LLM_MODEL_ID")
+        available = collect()["available_ram_mb"]
+        if allow_fallback and requested == "qwen2.5-3b":
+            selected, info = select_for_memory(requested, available, config["context"], True)
+        else:
+            # Keep the exact requested artifact for benchmarks and explicit model paths.
+            info = model_info(requested)
+            require_ram(info, available, config["context"])
+            selected = requested
+        config.update(requested_profile=requested, selected_profile=selected)
         if not validate(model_path(info), info):
             raise EdgeError("Model integrity failed or missing; run scripts/download-model.sh")
-        require_ram(info, collect()["available_ram_mb"], config["context"])
         read_key(create=True)
         binary = shutil.which(os.environ.get("LLAMA_SERVER_BIN", "llama-server"))
         if not binary:
@@ -330,7 +338,10 @@ def main():
         else:
             print(
                 json.dumps(
-                    {"start": start, "stop": stop, "status": status}[args.action](), indent=2
+                    {"start": lambda: start(allow_fallback=True), "stop": stop, "status": status}[
+                        args.action
+                    ](),
+                    indent=2,
                 )
             )
     except (EdgeError, OSError) as e:

@@ -4,6 +4,7 @@ import json
 import os
 import re
 import shutil
+import tempfile
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -53,15 +54,80 @@ def required_ram(info, context=1024):
     return info["min_available_mb"] + max(0, context - 1024) // 4 + extra
 
 
+class InsufficientRAM(EdgeError):
+    """A measured memory shortfall, eligible for an explicit smaller-model fallback."""
+
+
 def require_ram(info, available, context=1024):
     needed = required_ram(info, context)
     if available is None and needed:
         raise EdgeError("This profile requires measured available RAM")
     if available is not None and available < needed:
-        raise EdgeError(
+        raise InsufficientRAM(
             f"Insufficient available RAM: {available} MiB measured; aim for {needed} MiB. "
             "Close ordinary apps, rerun preflight and use the 1.7B baseline."
         )
+
+
+def select_for_memory(profile, available, context, allow_fallback=False):
+    info = model_info(profile)
+    try:
+        require_ram(info, available, context)
+    except InsufficientRAM:
+        if not allow_fallback or profile != "qwen2.5-3b" or "LLM_MODEL" in os.environ:
+            raise
+        fallback = "qwen3-1.7b"
+        info = model_info(fallback)
+        require_ram(info, available, context)
+        return fallback, info
+    return profile, info
+
+
+def import_transferred(info, directory):
+    """Stage a verified shared-storage copy in the private model directory."""
+    dest = model_path(info)
+    if dest.exists() or dest.is_symlink():
+        if dest.is_symlink() or not validate(dest, info):
+            raise EdgeError("Existing model fails integrity; move it aside before retrying")
+        return "already_verified"
+    source = Path(directory) / info["filename"]
+    try:
+        size = source.stat().st_size
+    except PermissionError:
+        raise EdgeError(
+            "Downloads cannot be read; run termux-setup-storage and grant access"
+        ) from None
+    except FileNotFoundError:
+        raise EdgeError(
+            "Model missing; transfer the exact GGUF to Downloads or set EDGE_MODEL_DIR"
+        ) from None
+    if size != info["size"]:
+        raise EdgeError("Transferred model size is wrong; complete the USB transfer and retry")
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    if shutil.disk_usage(dest.parent).free < size + 256 * 1024**2:
+        raise EdgeError("Insufficient storage for the model copy plus 256 MiB headroom")
+    try:
+        with tempfile.NamedTemporaryFile(dir=dest.parent, prefix=".gguf-", delete=False) as target:
+            partial = Path(target.name)
+            try:
+                with source.open("rb") as origin:
+                    shutil.copyfileobj(origin, target, 1024 * 1024)
+                target.flush()
+                if not validate(partial, info):
+                    raise EdgeError("Transferred model failed SHA256 or GGUF verification")
+                try:
+                    os.link(partial, dest)
+                except FileExistsError:
+                    raise EdgeError(
+                        "Model destination appeared during import; retry verification"
+                    ) from None
+            finally:
+                partial.unlink(missing_ok=True)
+    except PermissionError:
+        raise EdgeError(
+            "Cannot read Downloads or write models; use private Termux storage"
+        ) from None
+    return "imported_verified"
 
 
 def url_for(info):
