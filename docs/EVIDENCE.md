@@ -97,3 +97,19 @@ All checks passed!
 shellcheck unavailable; bash syntax checks passed
 106 passed in 49.01s
 ```
+
+## November 23 pre-device update
+
+The earlier 0.6B entries above are historical. The active manifest starts at Qwen3 1.7B
+Q4_K_M and separately pins a 3B target and an experimental 4B profile. The checked Mac
+workflow exercised inference receipts, model validation, RAM gates, CPU tuning selection,
+and dashboard history and export. Fake requests were marked simulated and excluded from
+actual-evidence exports. The source transfer package was extracted into an empty temporary
+directory and its preflight, recorder and tuning entry points ran there. The smoke test
+failed at the device gate on Mac and skipped inference as designed.
+
+The Realme still needs Termux installation and package compatibility checks, USB transfer
+and post-transfer model verification, real local and authenticated generation, benchmark
+and tuning runs, and temperature and background behavior measurements. The Android app
+is feasibility source. The Android native build stopped before compiling because the
+NDK was unavailable. [Android audit](ANDROID_FEASIBILITY.md).

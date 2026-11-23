@@ -51,9 +51,9 @@ Once verified, remove the staged copy from Downloads to recover storage.
 
 ### Private GitHub alternative
 
-An authenticated Mac request listed the repository and confirmed it is private. A credential-free
-HTTPS Git probe failed at the username prompt. Termux can use HTTPS Git when it has a compatible
-Git package, internet access and a GitHub collaborator credential that grants read access to
+Authenticated HTTPS listed the branch refs on the Mac. A credential-free probe failed at the
+username prompt, as expected for a private repository. Termux can use HTTPS Git with a
+compatible Git package, internet access and a collaborator credential that grants read access to
 this repository. A physical Termux clone has not been tested. Never paste a token into the URL
 or configure a plaintext credential helper. If the token cannot read a collaborator-owned repo,
 use USB. [GitHub clone troubleshooting](https://docs.github.com/en/repositories/creating-and-managing-repositories/troubleshooting-cloning-errors).
@@ -94,7 +94,7 @@ the phone’s local dashboard.
 bash scripts/start-server.sh
 python3 tools/benchmark.py --context 1024 --threads 4 --trials 3 --device Realme6Pro --output output/realme-17b-t4
 bash scripts/stop-server.sh
-python3 -m edge.autotune --model qwen3-1.7b
+python3 -m edge.autotune --model qwen3-1.7b --report-dir output/auto-tune
 ```
 
 Auto-Tune runs the same prompts at two and four threads and ranks successful configurations by

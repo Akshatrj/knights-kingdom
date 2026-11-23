@@ -153,14 +153,15 @@ def report(rows, directory):
         "RAM and battery temperature are optional timestamped snapshots, not live CPU temperature. "
         "Prompts/responses and API keys are not stored in results.",
         "",
-        "| Case | Trial | Model | Mode | Success | Latency (s) | tok/s |",
-        "|---|---:|---|---|---|---:|---:|",
+        "| Case | Trial | Model | Mode | Threads | Context | Success | Latency (s) | tok/s |",
+        "|---|---:|---|---|---:|---:|---|---:|---:|",
     ]
     for r in rows:
         model = str(r["model"] or "unknown").replace("|", " ").replace("\n", " ")
         text.append(
             f"| {r['case']} | {r['trial']} | {model} | "
-            f"{r['execution_mode'] or 'UNVERIFIED'} | {r['success']} | "
+            f"{r['execution_mode'] or 'UNVERIFIED'} | {r['threads_declared']} | "
+            f"{r['context_size_declared']} | {r['success']} | "
             f"{r['latency_s']:.3f} | "
             f"{r['tokens_per_second'] if r['tokens_per_second'] is not None else 'unavailable'} |"
         )

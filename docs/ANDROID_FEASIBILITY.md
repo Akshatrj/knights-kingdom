@@ -25,7 +25,7 @@ the existing benchmark and GGUF runtime. No Gallery source was added.
 ## PocketLLM
 
 Inspected [PocketLLM at 75d7d7fd57ba4f55459697391573fe3a8f626edc](https://github.com/Kimi-syl/PocketLLM/tree/75d7d7fd57ba4f55459697391573fe3a8f626edc).
-A separate filtered clone fetched the commit but GitHub disconnected during blob checkout.
+A separate filtered reference clone fetched the commit. Full checkout disconnected during blob transfer.
 Pinned Gradle, manifest, licensing, CMake, model repository and README files were inspected
 through GitHub source. Its app declares minSdk 26, target SDK 35, ARM64 and x86_64 Gradle ABI
 targets, Gradle 8.10.2, Java 17, CMake 3.22.1 and NDK. The primary Android ARM64 build uses
@@ -44,7 +44,8 @@ License. Review publisher terms before any redistribution.
 
 This Mac has an ARM64 JDK 27.0.1.1 but the Android SDK, NDK, adb and compatible Gradle/JDK build
 environment were not found. Gallery and the isolated APK could not be assembled in the local
-toolchain. No APK path or device inference result is available. See [Android app instructions](../android-app/README.md)
+toolchain. The native build stopped immediately because `ANDROID_NDK_HOME` is unset.
+APK output and device inference results are pending. See [Android app instructions](../android-app/README.md)
 for the reproducible source layout and remaining test steps.
 
 Gallery is the stronger UI reference. A CPU llama.cpp Android backend is a better match for

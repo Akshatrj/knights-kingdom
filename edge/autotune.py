@@ -130,12 +130,16 @@ def main():
     parser.add_argument("--model", default=manifest()["default"])
     parser.add_argument("--trials", type=int, choices=range(1, 6), default=2)
     parser.add_argument("--output", type=Path)
+    parser.add_argument("--report-dir", type=Path, help="Optional CSV/JSON/Markdown comparison")
     args = parser.parse_args()
     try:
         output = run(collect(args.fixture), args.model, args.trials, args.fixture)
         path = args.output or result_path()
         path.parent.mkdir(parents=True, exist_ok=True)
         atomic_json(path, output)
+        requests = [row for result in output["comparisons"] for row in result["requests"]]
+        if args.report_dir and requests:
+            benchmark.report(requests, args.report_dir)
         print(json.dumps({k: v for k, v in output.items() if k != "comparisons"}, indent=2))
     except (EdgeError, OSError, ValueError) as error:
         parser.exit(1, f"error: {error}\n")

@@ -46,7 +46,9 @@ async function refreshHistory() {
         new Date(event.timestamp).toLocaleTimeString() + ' · ' + event.request_id.slice(0, 8),
         event.execution_mode || 'UNVERIFIED', event.model_name || 'Unavailable',
         event.success ? 'Success' : (event.error_type || 'Failed'),
-        number(event.latency_s, 's'), number(event.generation_tokens_per_second, 'tok/s')
+        number(event.latency_s, 's'), number(event.generation_tokens_per_second, 'tok/s'),
+        number(event.ram_before_mb, 'MiB') + ' / ' + number(event.ram_after_mb, 'MiB'),
+        number(event.battery_temperature_c, '°C')
       ];
       for (const value of cells) {
         const cell = document.createElement('td');
