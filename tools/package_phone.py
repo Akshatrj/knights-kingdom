@@ -4,33 +4,34 @@ import tarfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-INCLUDE = (
-    "edge",
-    "scripts",
-    "models",
-    "tools",
-    "dashboard",
-    "docs",
-    "README.md",
-    "LICENSE",
-    "Makefile",
-)
+
+
+def sources():
+    yield from (ROOT / "edge").glob("*.py")
+    yield from (ROOT / "scripts").glob("*.sh")
+    for relative in (
+        "models/manifest.json",
+        "tools/benchmark.py",
+        "tools/prompts.json",
+        "dashboard/index.html",
+        "dashboard/app.js",
+        "dashboard/style.css",
+        "docs/TOMORROW_REALME_RUNBOOK.md",
+        "README.md",
+        "LICENSE",
+        "Makefile",
+    ):
+        yield ROOT / relative
 
 
 def main():
     dest = ROOT / "output/junkyard-edge-ai.tar.gz"
     dest.parent.mkdir(exist_ok=True)
     with tarfile.open(dest, "w:gz") as archive:
-        for name in INCLUDE:
-            path = ROOT / name
-            files = path.rglob("*") if path.is_dir() else [path]
-            for file in files:
-                if (
-                    file.is_file()
-                    and "__pycache__" not in file.parts
-                    and file.suffix not in (".pyc", ".gguf", ".log")
-                ):
-                    archive.add(file, arcname=str(file.relative_to(ROOT)))
+        for file in sorted(sources()):
+            if file.is_symlink() or not file.is_file():
+                raise ValueError(f"Expected regular source file: {file.relative_to(ROOT)}")
+            archive.add(file, arcname=str(file.relative_to(ROOT)), recursive=False)
     print(dest)
 
 

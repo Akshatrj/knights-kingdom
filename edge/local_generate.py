@@ -4,8 +4,9 @@ import shutil
 import subprocess
 import sys
 
+from . import recorder
 from .config import EdgeError
-from .models import model_info, model_path, validate
+from .models import model_info, model_path, require_ram, validate
 from .preflight import collect
 
 
@@ -15,11 +16,10 @@ def main():
         path = model_path(info)
         if not validate(path, info):
             raise EdgeError("Model integrity failed; run scripts/download-model.sh")
-        ram = collect()["available_ram_mb"]
-        if ram is not None and ram < info["min_available_mb"]:
-            raise EdgeError("Insufficient available RAM; close apps and rerun preflight")
-        if ram is None and info["min_available_mb"] > 1536:
-            raise EdgeError("Optional 1.7B requires measured available RAM")
+        context = int(os.environ.get("LLM_CTX", "1024"))
+        if not 256 <= context <= 8192:
+            raise EdgeError("LLM_CTX must be 256–8192")
+        require_ram(info, collect()["available_ram_mb"], context)
         binary = shutil.which("llama-cli")
         if not binary:
             raise EdgeError("llama-cli missing; run scripts/install-termux.sh")
@@ -47,7 +47,7 @@ def main():
             "--model",
             str(path),
             "--ctx-size",
-            "1024",
+            str(context),
             "--threads",
             str(threads),
             "--n-gpu-layers",
@@ -61,7 +61,37 @@ def main():
             if optional in flags:
                 cmd.append(optional)
         # Output is shown in the terminal only. No transcript file is created.
-        sys.exit(subprocess.call(cmd))
+        telemetry = recorder.device_telemetry(
+            {
+                "model_name": info["filename"],
+                "model_sha256": info["sha256"],
+                "execution_backend": "CPU",
+                "cpu_threads": threads,
+                "gpu_layers": 0,
+                "context_size": context,
+            }
+        )
+        observation = recorder.observe(
+            {**(telemetry.context if telemetry else {}), **recorder.sample(telemetry, "before")},
+            "local_cli",
+        )
+        try:
+            status = subprocess.call(cmd)
+        except BaseException:
+            recorder.finish(
+                observation, error="interrupted", after=recorder.sample(telemetry, "after")
+            )
+            raise
+        else:
+            recorder.finish(
+                observation,
+                error=None if status == 0 else "process_exit",
+                after=recorder.sample(telemetry, "after"),
+            )
+        finally:
+            if telemetry:
+                telemetry.close()
+        sys.exit(status)
     except (EdgeError, OSError, ValueError, subprocess.SubprocessError) as e:
         print(f"error: {e}", file=sys.stderr)
         sys.exit(1)

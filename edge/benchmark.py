@@ -73,6 +73,10 @@ def run(
                 "success": False,
                 "error": None,
                 "simulated": None,
+                "execution_mode": None,
+                "request_id": None,
+                "ram_before_mb": None,
+                "ram_after_mb": None,
                 "available_ram_mb": None,
                 "battery_temperature_c": None,
                 "telemetry_source": None,
@@ -96,14 +100,33 @@ def run(
                 )
                 ms = nonnegative(timings.get("predicted_ms"))
                 row["generation_s"] = ms / 1000 if ms is not None else None
+                receipt = result.get("receipt") or {}
+                row.update(
+                    {
+                        k: receipt.get(k)
+                        for k in (
+                            "execution_mode",
+                            "request_id",
+                            "ram_before_mb",
+                            "ram_after_mb",
+                            "battery_temperature_c",
+                        )
+                    }
+                )
                 t = telemetry(snapshot)
                 row.update(
                     available_ram_mb=t.get("available_ram_mb"),
-                    battery_temperature_c=t.get("battery_temperature_c"),
+                    battery_temperature_c=(
+                        row["battery_temperature_c"]
+                        if row["battery_temperature_c"] is not None
+                        else t.get("battery_temperature_c")
+                    ),
                     telemetry_source=t.get("source"),
                     telemetry_captured_at=t.get("captured_at"),
                 )
             except EdgeError as e:
+                receipt = getattr(e, "edge_receipt", None) or {}
+                row.update({k: receipt.get(k) for k in ("execution_mode", "request_id")})
                 row.update(success=False, error=str(e), latency_s=time.perf_counter() - before)
             rows.append(row)
     return rows
@@ -130,13 +153,14 @@ def report(rows, directory):
         "RAM and battery temperature are optional timestamped snapshots, not live CPU temperature. "
         "Prompts/responses and API keys are not stored in results.",
         "",
-        "| Case | Trial | Model | Success | Latency (s) | tok/s |",
-        "|---|---:|---|---|---:|---:|",
+        "| Case | Trial | Model | Mode | Success | Latency (s) | tok/s |",
+        "|---|---:|---|---|---|---:|---:|",
     ]
     for r in rows:
         model = str(r["model"] or "unknown").replace("|", " ").replace("\n", " ")
         text.append(
-            f"| {r['case']} | {r['trial']} | {model} | {r['success']} | "
+            f"| {r['case']} | {r['trial']} | {model} | "
+            f"{r['execution_mode'] or 'UNVERIFIED'} | {r['success']} | "
             f"{r['latency_s']:.3f} | "
             f"{r['tokens_per_second'] if r['tokens_per_second'] is not None else 'unavailable'} |"
         )

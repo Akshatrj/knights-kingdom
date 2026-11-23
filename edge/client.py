@@ -5,6 +5,7 @@ import time
 import urllib.error
 import urllib.request
 
+from . import recorder
 from .config import Config, EdgeError
 
 
@@ -17,6 +18,7 @@ class Client:
     def __init__(self, config):
         self.config = config
         self.opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
+        self.observation_context = {}
 
     def request(self, path, body=None, key=None, text=False):
         headers = {"Content-Type": "application/json"}
@@ -40,9 +42,18 @@ class Client:
                     raise EdgeError("Malformed response: expected a JSON object")
                 return data
         except urllib.error.HTTPError as e:
-            raise EdgeError(
+            error = EdgeError(
                 f"HTTP {e.code}: check authentication (401), model (404/503), or server"
-            ) from None
+            )
+            try:
+                error.edge_receipt = recorder.sanitize(
+                    json.loads(e.read(4 * 1024 * 1024)).get("edge_receipt")
+                )
+            except Exception:
+                pass
+            finally:
+                e.close()
+            raise error from None
         except TimeoutError:
             raise EdgeError("Request timed out; check server and reduce prompt/context") from None
         except urllib.error.URLError:
@@ -56,13 +67,24 @@ class Client:
 
     def health(self):
         data = self.request("/health")
+        if data.get("simulated") is True:
+            self.observation_context = {
+                "execution_mode": "SIMULATED",
+                "mode_source": "mock_response",
+            }
         if data.get("status") != "ok":
             raise EdgeError("Server not healthy or model still loading")
         return data
 
     def models(self):
         try:
-            data = self.request("/v1/models")["data"]
+            response = self.request("/v1/models")
+            if response.get("simulated") is True:
+                self.observation_context = {
+                    "execution_mode": "SIMULATED",
+                    "mode_source": "mock_response",
+                }
+            data = response["data"]
             if not data:
                 raise KeyError
             names = [m["id"] for m in data]
@@ -95,6 +117,22 @@ class Client:
         return {"auth": "verified", "missing_key": 401, "wrong_key": 401, "valid_key": 200}
 
     def chat(self, prompt, max_tokens=128, seed=42, model=None):
+        observation = recorder.observe(self.observation_context)
+        try:
+            result = self._chat(prompt, max_tokens, seed, model)
+            receipt = recorder.client_receipt(
+                observation, result=result, context=self.observation_context
+            )
+            result.pop("edge_receipt", None)
+            result["receipt"] = receipt
+            return result
+        except EdgeError as error:
+            error.edge_receipt = recorder.client_receipt(
+                observation, error=error, context=self.observation_context
+            )
+            raise
+
+    def _chat(self, prompt, max_tokens=128, seed=42, model=None):
         started = time.perf_counter()
         result = self.request(
             "/v1/chat/completions",
@@ -125,6 +163,7 @@ class Client:
             "usage": result.get("usage") or {},
             "timings": result.get("timings") or {},
             "simulated": bool(result.get("simulated", False)),
+            "edge_receipt": result.get("edge_receipt"),
         }
 
 

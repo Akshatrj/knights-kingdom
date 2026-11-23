@@ -8,6 +8,10 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from .config import read_key
 
+from .models import manifest
+
+DEFAULT_MOCK_MODEL = "SIMULATED-" + manifest()["default"]
+
 MODES = (
     "healthy",
     "timeout",
@@ -46,7 +50,7 @@ class Handler(BaseHTTPRequestHandler):
                 {
                     "data": []
                     if self.server.mode == "model-unavailable"
-                    else [{"id": "SIMULATED-qwen3-0.6b"}],
+                    else [{"id": DEFAULT_MOCK_MODEL}],
                     "simulated": True,
                 },
             )
@@ -93,7 +97,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send(503, {"error": "model unavailable"})
         else:
             data = {
-                "model": "SIMULATED-qwen3-0.6b",
+                "model": DEFAULT_MOCK_MODEL,
                 "simulated": True,
                 "choices": [
                     {

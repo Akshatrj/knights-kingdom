@@ -81,12 +81,12 @@ def test_config_env(monkeypatch):
 
 def test_manifest_pinned():
     data = manifest()
-    assert data["default"] == "qwen3-0.6b"
+    assert data["default"] == "qwen3-1.7b"
     for m in data["models"].values():
         assert m["revision"] in url_for(m)
         assert len(m["sha256"]) == 64
         assert m["size"] > 400_000_000
-        assert m["filename"].startswith("Qwen_Qwen3-")
+        assert m["filename"].endswith("-Q4_K_M.gguf")
     with pytest.raises(EdgeError):
         model_info("nonexistent")
 
@@ -190,7 +190,7 @@ def test_low_resource_preflight(tmp_path):
 def test_client_healthy_and_auth(mock):
     client = Client(Config(mock.url, KEY))
     assert client.health()["status"] == "ok"
-    assert client.models() == ["SIMULATED-qwen3-0.6b"]
+    assert client.models() == ["SIMULATED-qwen3-1.7b"]
     assert client.auth_check()["missing_key"] == 401
     response = client.chat("Private prompt")
     assert response["simulated"]
@@ -431,6 +431,7 @@ def test_preflight_shell_wrapper_is_read_only(tmp_path):
 
     shutil.copytree(ROOT / "edge", tmp_path / "edge", ignore=shutil.ignore_patterns("__pycache__"))
     shutil.copytree(ROOT / "scripts", tmp_path / "scripts")
+    shutil.copytree(ROOT / "models", tmp_path / "models")
     shutil.copytree(ROOT / "tests/fixtures", tmp_path / "fixtures")
     before = {str(p.relative_to(tmp_path)) for p in tmp_path.rglob("*")}
     proc = subprocess.run(

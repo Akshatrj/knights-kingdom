@@ -4,6 +4,7 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+from . import autotune, recorder
 from .benchmark import telemetry
 from .client import Client
 from .config import ROOT, Config, EdgeError
@@ -13,11 +14,13 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, *_):
         pass
 
-    def send(self, code, data, kind="application/json"):
+    def send(self, code, data, kind="application/json", filename=None):
         raw = data if isinstance(data, bytes) else json.dumps(data).encode()
         self.send_response(code)
         self.send_header("Content-Type", kind)
         self.send_header("Content-Length", str(len(raw)))
+        if filename:
+            self.send_header("Content-Disposition", f'attachment; filename="{filename}"')
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header(
@@ -49,6 +52,28 @@ class Handler(BaseHTTPRequestHandler):
                 "/style.css": ("style.css", "text/css"),
             }[self.path]
             self.send(200, (ROOT / "dashboard" / name).read_bytes(), kind)
+        elif self.path == "/api/auto-tune":
+            try:
+                data = json.loads(autotune.result_path().read_text())
+            except (OSError, ValueError):
+                data = None
+            self.send(200, {"result": data})
+        elif self.path == "/api/history":
+            self.send(200, {"events": recorder.read_events()[-30:][::-1]})
+        elif self.path in ("/api/evidence.json", "/api/evidence.csv"):
+            kind = self.path.rsplit(".", 1)[-1]
+            # Unknown and synthetic rows cannot be mistaken for actual observations.
+            events = [
+                row
+                for row in recorder.read_events()
+                if row["execution_mode"] in {"REAL_DEVICE", "MAC_LOCAL"}
+            ]
+            self.send(
+                200,
+                recorder.export(events, kind),
+                "application/json" if kind == "json" else "text/csv",
+                f"edge-evidence.{kind}",
+            )
         elif self.path == "/api/status":
             try:
                 health = self.server.client.health()

@@ -36,15 +36,16 @@ through redirects are disabled. Do not paste keys into chat or screenshots.
 ## Phone day
 
 Start with [the phone runbook](docs/TOMORROW_REALME_RUNBOOK.md).
-0.6B Q4_K_M, context 1024, 4 threads (retry 2), GPU layers 0, localhost port 8081,
+Qwen3 1.7B Q4_K_M, context 1024, 4 threads (retry 2), GPU layers 0, localhost port 8081,
 one inference slot. No SSH, boot persistence, RAG, debloating or Android safeguard changes.
-The optional 1.7B requires measured available RAM of at least 3072 MiB.
+Initial estimated RAM gates are 2560 MiB for 1.7B, 3584 MiB for 3B and 4608 MiB for experimental 4B.
 
 | Deliverable | Entry point |
 |---|---|
 | Read-only preflight | `bash scripts/preflight-termux.sh` |
 | Minimal Termux setup | `bash scripts/install-termux.sh` |
-| Verified resumable download | `bash scripts/download-model.sh [qwen3-1.7b]` |
+| Verified resumable download | `bash scripts/download-model.sh --model qwen3-1.7b` |
+| Phone smoke test | `bash scripts/day1-smoke-test.sh` |
 | First local token generation | `bash scripts/local-generate.sh` |
 | Manual server lifecycle | `bash scripts/{start,stop,status}-server.sh` |
 | Client | `python3 -m edge.client --health` / `--models` / `--auth-check` / `'prompt'` |
@@ -68,3 +69,15 @@ Upstream S25 throughput in `bench/RESULTS.md` is historical, **not evidence abou
 
 Read [research and risks](docs/RESEARCH_AND_RISKS.md), [five-day plan](docs/IMPLEMENTATION_PLAN.md),
 [remote access](docs/REMOTE_ACCESS.md), [evidence](docs/EVIDENCE.md), and [file inventory](docs/FILES_CHANGED.md).
+
+## Flight Recorder and Auto-Tune
+
+Open the dashboard and scroll to **Edge Flight Recorder**. The recent timeline includes
+simulated runs, while **Export Evidence** downloads observed phone or Mac requests.
+The private JSONL timeline contains request metadata only. The optional `EDGE_FLIGHT_LOG`
+sets its path. Model SHA256 comes from the verified managed model. RAM is sampled around
+inference on the phone and the optional battery reading is sampled in the background.
+
+Run `python3 -m edge.autotune --fixture tests/fixtures/realme.json` on Mac to try the
+recommendation flow. On Android omit the fixture to compare two and four CPU threads.
+Inspect the isolated [APK feasibility module](android-app/README.md) separately.

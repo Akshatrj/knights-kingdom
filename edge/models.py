@@ -31,11 +31,37 @@ def model_info(name=None):
     try:
         return data["models"][name or data["default"]]
     except KeyError:
-        raise EdgeError("Unknown model; choose qwen3-0.6b or qwen3-1.7b") from None
+        raise EdgeError("Unknown model; choose " + ", ".join(data["models"])) from None
 
 
 def model_path(info):
-    return Path(os.environ.get("LLM_MODEL", Path.home() / "models" / info["filename"]))
+    return Path(
+        os.environ.get(
+            "LLM_MODEL",
+            Path(os.environ.get("EDGE_MODEL_DIR", Path.home() / "models")) / info["filename"],
+        )
+    )
+
+
+def required_ram(info, context=1024):
+    try:
+        extra = int(os.environ.get("EDGE_EXTRA_RAM_MIB", "0"))
+        if extra < 0:
+            raise ValueError
+    except ValueError:
+        raise EdgeError("EDGE_EXTRA_RAM_MIB must be a nonnegative integer") from None
+    return info["min_available_mb"] + max(0, context - 1024) // 4 + extra
+
+
+def require_ram(info, available, context=1024):
+    needed = required_ram(info, context)
+    if available is None and needed:
+        raise EdgeError("This profile requires measured available RAM")
+    if available is not None and available < needed:
+        raise EdgeError(
+            f"Insufficient available RAM: {available} MiB measured; aim for {needed} MiB. "
+            "Close ordinary apps, rerun preflight and use the 1.7B baseline."
+        )
 
 
 def url_for(info):
@@ -110,11 +136,12 @@ def download(info, dest, url=None):
 
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument("model", nargs="?", default="qwen3-0.6b")
+    p.add_argument("profile", nargs="?")
+    p.add_argument("--model")
     p.add_argument("--verify", action="store_true")
     args = p.parse_args()
     try:
-        info = model_info(args.model)
+        info = model_info(args.model or args.profile)
         path = model_path(info)
         if args.verify:
             if not validate(path, info):

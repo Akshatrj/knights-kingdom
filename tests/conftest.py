@@ -1,4 +1,5 @@
 """Shared fixtures. Everything here runs on a laptop or in CI — no phone, no GGUF."""
+
 import json
 import os
 import sys
@@ -35,15 +36,24 @@ def keyfile(tmp_path):
 
 
 CORPUS_CHUNKS = [
-    {"source": "recon/smb.md", "breadcrumb": "recon > smb",
-     "heading": "Enumerate shares",
-     "text": "smbclient -N -L //TARGET lists shares anonymously."},
-    {"source": "recon/snmp.md", "breadcrumb": "recon > snmp",
-     "heading": "Community strings",
-     "text": "onesixtyone TARGET wordlist brute forces snmp community strings."},
-    {"source": "creds/hashcat.md", "breadcrumb": "creds > hashcat",
-     "heading": "NTLMv2",
-     "text": "hashcat -m 5600 hashes rockyou cracks ntlmv2 responses."},
+    {
+        "source": "recon/smb.md",
+        "breadcrumb": "recon > smb",
+        "heading": "Enumerate shares",
+        "text": "smbclient -N -L //TARGET lists shares anonymously.",
+    },
+    {
+        "source": "recon/snmp.md",
+        "breadcrumb": "recon > snmp",
+        "heading": "Community strings",
+        "text": "onesixtyone TARGET wordlist brute forces snmp community strings.",
+    },
+    {
+        "source": "creds/hashcat.md",
+        "breadcrumb": "creds > hashcat",
+        "heading": "NTLMv2",
+        "text": "hashcat -m 5600 hashes rockyou cracks ntlmv2 responses.",
+    },
 ]
 
 
@@ -71,3 +81,14 @@ def wired(monkeypatch, embed_server, chat_server, keyfile):
     monkeypatch.setattr(ragcore, "CHAT_URL", f"{chat_server.url}/v1/chat/completions")
     monkeypatch.setattr(ragcore, "KEYFILE", keyfile)
     return embed_server, chat_server
+
+
+@pytest.fixture(autouse=True)
+def isolate_flight_log(monkeypatch, tmp_path):
+    monkeypatch.setenv("EDGE_FLIGHT_LOG", str(tmp_path / "flight-recorder.jsonl"))
+    yield
+    from edge import recorder
+
+    writer = recorder._recorders.pop(str(tmp_path / "flight-recorder.jsonl"), None)
+    if writer:
+        writer.close()

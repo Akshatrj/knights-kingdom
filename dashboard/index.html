@@ -17,5 +17,19 @@
 <section class="console"><h2>Send a request</h2><p class="muted">One request at a time. Prompts and replies are not saved.</p>
 <form id="chat"><label for="prompt">Prompt</label><textarea id="prompt" rows="3" maxlength="4000" required placeholder="Explain why local inference can be useful."></textarea>
 <button id="send">Generate response <span>↗</span></button></form><pre id="answer" aria-live="polite">Ready when the server is connected.</pre></section>
+<section class="console" id="flight-recorder"><h2>Edge Flight Recorder</h2>
+<p class="muted">Recent inference requests. Evidence exports include observed phone and Mac runs.</p>
+<div class="history-actions"><label for="evidence-format">Format</label>
+<select id="evidence-format"><option value="json">JSON</option><option value="csv">CSV</option></select>
+<button type="button" id="export-evidence">Export Evidence</button></div>
+<p class="muted" id="history-status" aria-live="polite">Loading history…</p>
+<div class="history-scroll"><table aria-label="Recent inference requests"><thead><tr>
+<th>Time / request</th><th>Mode</th><th>Model</th><th>Result</th><th>Latency</th><th>Speed</th>
+</tr></thead><tbody id="history"></tbody></table></div>
+</section>
+<section class="console" id="auto-tune"><h2>Edge Auto-Tune</h2>
+<p class="muted" id="tune-status" aria-live="polite">No tuning run yet.</p>
+<ul id="tune-models"></ul>
+</section>
 <footer>CPU baseline · Qwen3 · llama.cpp · No cloud inference provider<br>Realme performance, memory stability and remote access require physical-device validation.</footer>
 </main></body></html>

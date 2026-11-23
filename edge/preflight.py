@@ -1,12 +1,13 @@
 import argparse
 import json
+import os
 import platform
 import shutil
 import subprocess
 import time
 from pathlib import Path
 
-from .models import manifest
+from .models import manifest, model_info, model_path
 
 
 def mem_available(text):
@@ -16,6 +17,16 @@ def mem_available(text):
                 return int(line.split()[1]) // 1024
             except (ValueError, IndexError):
                 return None
+    return None
+
+
+def mem_total(text):
+    for line in text.splitlines():
+        if line.startswith("MemTotal:"):
+            try:
+                return int(line.split()[1]) // 1024
+            except (ValueError, IndexError):
+                break
     return None
 
 
@@ -37,6 +48,7 @@ def collect(fixture=None, battery=False):
             "android_release": command(["getprop", "ro.build.version.release"]),
             "android_sdk": command(["getprop", "ro.build.version.sdk"]),
             "architecture": platform.machine(),
+            "cpu_count": os.cpu_count(),
             "meminfo": mem.read_text() if mem.exists() else "",
             "storage_free_mb": shutil.disk_usage(Path.home()).free // 1024**2,
             "binaries": {
@@ -51,8 +63,7 @@ def collect(fixture=None, battery=False):
                 )
             },
             "models": {
-                m["filename"]: (Path.home() / "models" / m["filename"]).is_file()
-                for m in manifest()["models"].values()
+                m["filename"]: model_path(m).is_file() for m in manifest()["models"].values()
             },
             "battery": None,
         }
@@ -63,9 +74,12 @@ def collect(fixture=None, battery=False):
                     raw["battery"] = json.loads(result)
                 except ValueError:
                     pass
-    available = mem_available(raw.pop("meminfo", ""))
+    meminfo = raw.pop("meminfo", "")
+    raw.setdefault("cpu_count", None)
+    available = mem_available(meminfo)
     raw.update(
         available_ram_mb=available,
+        total_ram_mb=mem_total(meminfo),
         source="SIMULATED fixture" if fixture else "device preflight",
         captured_at=time.time(),
     )
@@ -73,12 +87,10 @@ def collect(fixture=None, battery=False):
     warnings = []
     if available is None:
         warnings.append("Available RAM unknown; /proc/meminfo not readable (normal on Mac)")
-    elif available < 1536:
-        warnings.append(
-            "Less than 1536 MiB available: defer inference, close ordinary apps and recheck"
-        )
-    if raw.get("storage_free_mb", 0) < 1024:
-        warnings.append("Low storage: aim for at least 1 GiB free for the 0.6B download")
+    elif available < model_info()["min_available_mb"]:
+        warnings.append("Below the 1.7B planning threshold: close ordinary apps and recheck")
+    if raw.get("storage_free_mb", 0) < 1536:
+        warnings.append("Low storage: aim for at least 1.5 GiB free for the 1.7B download")
     try:
         if int(raw.get("android_sdk") or 0) < 24:
             warnings.append(

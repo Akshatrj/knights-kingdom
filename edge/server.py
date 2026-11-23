@@ -16,8 +16,9 @@ import time
 
 from .client import Client
 from .config import ROOT, Config, EdgeError, atomic_json, key_path, read_key, state_dir
-from .models import model_info, model_path, validate
+from .models import model_info, model_path, require_ram, validate
 from .preflight import collect
+from . import gateway
 
 
 def settings():
@@ -138,14 +139,7 @@ def start():
         info = model_info(os.environ.get("LLM_MODEL_ID"))
         if not validate(model_path(info), info):
             raise EdgeError("Model integrity failed or missing; run scripts/download-model.sh")
-        ram = collect()["available_ram_mb"]
-        if ram is not None and ram < info["min_available_mb"]:
-            raise EdgeError(
-                "Insufficient available RAM for this profile; "
-                "use 0.6B, close apps and rerun preflight"
-            )
-        if info["min_available_mb"] > 1536 and ram is None:
-            raise EdgeError("Optional 1.7B profile requires measured available RAM")
+        require_ram(info, collect()["available_ram_mb"], config["context"])
         read_key(create=True)
         binary = shutil.which(os.environ.get("LLAMA_SERVER_BIN", "llama-server"))
         if not binary:
@@ -226,6 +220,7 @@ def supervise(token):
         **config,
     )
     child = None
+    httpd = None
     stopping = False
 
     def save():
@@ -250,41 +245,59 @@ def supervise(token):
     signal.signal(signal.SIGINT, terminate)
     save()
     try:
-        # Always validate real authentication on loopback before permitting a LAN/tailnet bind.
+        # Native llama stays on loopback. The same public port now carries passive receipts.
+        with socket.socket() as reserved:
+            reserved.bind(("127.0.0.1", 0))
+            backend_port = reserved.getsockname()[1]
+        backend_config = {**config, "port": backend_port}
+        cmd = build_command(launch["binary"], launch["help"], info, backend_config, "127.0.0.1")
+        child = subprocess.Popen(
+            cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+        )
+        client = Client(Config(f"http://127.0.0.1:{backend_port}", read_key(), 3))
+        deadline = time.monotonic() + config["startup"]
+        ready = False
+        while time.monotonic() < deadline and not stopping:
+            if child.poll() is not None:
+                raise EdgeError(
+                    f"llama-server exited ({child.returncode}); check RAM, model and --help"
+                )
+            try:
+                client.health()
+                ready = True
+                break
+            except EdgeError:
+                time.sleep(0.2)
+        if not ready and not stopping:
+            raise EdgeError("Model load timeout; reduce threads/context and inspect available RAM")
+        context = dict(
+            model_name=info["filename"],
+            model_sha256=info.get("sha256"),
+            cpu_threads=config["threads"],
+            gpu_layers=0,
+            context_size=config["context"],
+            execution_backend="CPU",
+            configuration_source="managed_server",
+        )
+        # Preserve the existing auth validation before any opted-in network binding.
         hosts = ["127.0.0.1"] if config["host"] == "127.0.0.1" else ["127.0.0.1", config["host"]]
         for host in hosts:
-            cmd = build_command(launch["binary"], launch["help"], info, config, host)
-            child = subprocess.Popen(
-                cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
-            )
-            probe_host = "127.0.0.1" if host == "0.0.0.0" else host
-            client = Client(Config(f"http://{probe_host}:{config['port']}", read_key(), 3))
-            deadline = time.monotonic() + config["startup"]
-            ready = False
-            while time.monotonic() < deadline and not stopping:
-                if child.poll() is not None:
-                    raise EdgeError(
-                        f"llama-server exited ({child.returncode}); "
-                        "check RAM, port, model and --help"
-                    )
-                try:
-                    client.health()
-                    ready = True
-                    break
-                except EdgeError:
-                    time.sleep(0.2)
             if stopping:
                 break
-            if not ready:
-                raise EdgeError(
-                    "Model load timeout; reduce threads/context and inspect available RAM"
-                )
-            # Health can be open; only an inference call establishes auth behavior.
-            client.config.timeout = config["startup"]
-            client.auth_check()
+            httpd = gateway.build_server(
+                client.config.base, context, host, config["port"], config["startup"]
+            )
+            gateway.start(httpd)
+            probe_host = "127.0.0.1" if host == "0.0.0.0" else host
+            public = Client(
+                Config(f"http://{probe_host}:{config['port']}", read_key(), config["startup"])
+            )
+            public.auth_check()
             if host != hosts[-1]:
-                finish_child()
+                gateway.close(httpd)
+                httpd = None
         if not stopping:
+            state["backend_port"] = backend_port
             state["status"] = "ready"
             save()
             child.wait()
@@ -296,6 +309,8 @@ def supervise(token):
     except (EdgeError, OSError) as e:
         state.update(status="failed", error=str(e))
     finally:
+        if httpd:
+            gateway.close(httpd)
         finish_child()
         state["stopped_at"] = time.time()
         save()

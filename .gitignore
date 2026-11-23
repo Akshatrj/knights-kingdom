@@ -25,3 +25,12 @@ research/
 *.part
 api-key
 server.json
+
+# Android build products and optional local native binary
+.gradle/
+android-app/local.properties
+android-app/**/build/
+android-app/app/src/main/jniLibs/**/*.so
+*.apk
+
+android-app/native-build/
