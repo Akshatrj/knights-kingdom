@@ -16,6 +16,8 @@ def sources():
         "dashboard/index.html",
         "dashboard/app.js",
         "dashboard/style.css",
+        "dashboard/GALLERY-ATTRIBUTION.md",
+        "dashboard/GALLERY-LICENSE",
         "docs/TOMORROW_REALME_RUNBOOK.md",
         "README.md",
         "LICENSE",

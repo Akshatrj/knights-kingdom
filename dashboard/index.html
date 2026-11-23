@@ -1,35 +1,189 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Junkyard Edge AI</title><link rel="stylesheet" href="/style.css"><script src="/app.js" defer></script></head>
-<body><main><header><span class="eyebrow">OLD HARDWARE. LOCAL INTELLIGENCE.</span><h1>Junkyard <em>Edge AI</em></h1>
-<p>A small language model, running on a repurposed phone.</p></header>
-<div id="mode" class="banner">Connecting — hardware evidence pending</div>
-<section class="grid" aria-label="Telemetry">
-<article><span>Connection</span><strong id="connection">Unknown</strong></article>
-<article><span>Active model</span><strong id="model">Unavailable</strong></article>
-<article><span>Last request</span><strong id="latency">Unavailable</strong></article>
-<article><span>Generation</span><strong id="speed">Unavailable</strong></article>
-<article><span>Device available RAM · snapshot</span><strong id="ram">Unavailable</strong></article>
-<article><span>Battery temperature · not CPU</span><strong id="battery">Unavailable</strong></article>
-<article><span>Dashboard uptime · not server</span><strong id="uptime">0 s</strong></article>
-<article><span>Observed errors</span><strong id="errors">0</strong></article>
-</section><p id="snapshot" class="muted">No device telemetry snapshot supplied.</p>
-<section class="console"><h2>Send a request</h2><p class="muted">One request at a time. Prompts and replies are not saved.</p>
-<form id="chat"><label for="prompt">Prompt</label><textarea id="prompt" rows="3" maxlength="4000" required placeholder="Explain why local inference can be useful."></textarea>
-<button id="send">Generate response <span>↗</span></button></form><pre id="answer" aria-live="polite">Ready when the server is connected.</pre></section>
-<section class="console" id="flight-recorder"><h2>Edge Flight Recorder</h2>
-<p class="muted">Recent inference requests. Evidence exports include observed phone and Mac runs.</p>
-<div class="history-actions"><label for="evidence-format">Format</label>
-<select id="evidence-format"><option value="json">JSON</option><option value="csv">CSV</option></select>
-<button type="button" id="export-evidence">Export Evidence</button></div>
-<p class="muted" id="history-status" aria-live="polite">Loading history…</p>
-<div class="history-scroll"><table aria-label="Recent inference requests"><thead><tr>
-<th>Time / request</th><th>Mode</th><th>Model</th><th>Result</th><th>Latency</th><th>Speed</th><th>RAM before / after</th><th>Battery</th>
-</tr></thead><tbody id="history"></tbody></table></div>
-</section>
-<section class="console" id="auto-tune"><h2>Edge Auto-Tune</h2>
-<p class="muted" id="tune-status" aria-live="polite">No tuning run yet.</p>
-<ul id="tune-models"></ul>
-</section>
-<footer>CPU baseline · Qwen3 · llama.cpp · No cloud inference provider<br>Realme performance, memory stability and remote access require physical-device validation.</footer>
-</main></body></html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Junkyard Edge AI</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+<header class="app-bar">
+  <details class="menu" id="menu">
+    <summary class="icon-button" aria-label="Open navigation"><span class="menu-icon" aria-hidden="true"></span></summary>
+    <nav aria-label="Main navigation">
+      <a href="#home">Home</a>
+      <a href="#prompt-lab">Prompt Lab</a>
+      <a href="#edge-server">Edge Server</a>
+      <a href="#models">Models</a>
+      <a href="#flight-recorder">Flight Recorder</a>
+      <a href="#auto-tune">Edge Auto-Tune</a>
+    </nav>
+  </details>
+  <a class="wordmark" href="#home">
+    <span class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+    Junkyard Edge AI
+  </a>
+  <a href="#edge-server" class="icon-button info" aria-label="Server details">ⓘ</a>
+</header>
+
+<main>
+  <section id="home" class="screen home">
+    <div class="hero">
+      <h1>Junkyard <span>Edge AI</span></h1>
+      <p>Explore on-device AI with Qwen and llama.cpp. Send a prompt, check your server, or compare how it runs.</p>
+    </div>
+
+    <section class="featured" aria-labelledby="featured-title">
+      <h2 id="featured-title"><span class="signal" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span> Your inference server</h2>
+      <p id="mode" class="muted" role="status">Checking server connection…</p>
+      <a class="feature-card" href="#edge-server">
+        <span class="tile-icon blue-icon" aria-hidden="true">▤</span>
+        <span><strong id="model">Model unavailable</strong><small id="connection">Checking connection…</small></span>
+        <span class="chevron" aria-hidden="true">›</span>
+      </a>
+    </section>
+
+    <section aria-labelledby="tools-title">
+      <div class="tools-heading">
+        <h2 id="tools-title" class="section-title">Explore Junkyard tools</h2>
+        <a class="model-link" href="#models">Models</a>
+      </div>
+      <div class="tiles">
+        <a class="tile red" href="#prompt-lab">
+          <span class="tile-icon red-icon" aria-hidden="true">▱</span>
+          <strong>Prompt Lab</strong>
+          <span>Test prompts on the active model</span>
+        </a>
+        <a class="tile green" href="#edge-server">
+          <span class="tile-icon green-icon" aria-hidden="true">▤</span>
+          <strong>Edge Server</strong>
+          <span>Check the model and connection</span>
+        </a>
+        <a class="tile blue" href="#flight-recorder">
+          <span class="tile-icon blue-icon" aria-hidden="true">☷</span>
+          <strong>Flight Recorder</strong>
+          <span>Review and export request evidence</span>
+        </a>
+        <a class="tile yellow" href="#auto-tune">
+          <span class="tile-icon yellow-icon" aria-hidden="true">≋</span>
+          <strong>Edge Auto-Tune</strong>
+          <span>Compare CPU thread settings</span>
+        </a>
+      </div>
+    </section>
+    <footer>Interface adapted from <a href="https://github.com/google-ai-edge/gallery">Google AI Edge Gallery</a></footer>
+  </section>
+
+  <section id="prompt-lab" class="screen subpage lab" hidden>
+    <div class="lab-bar">
+      <a class="icon-button back" href="#home" aria-label="Back to home">←</a>
+      <div>
+        <h1>Prompt Lab</h1>
+        <a id="lab-model" class="model-chip" href="#models">Model unavailable</a>
+      </div>
+      <button id="open-config" class="icon-button config-trigger" type="button" aria-label="Model settings">☷</button>
+    </div>
+    <div class="prompt-modes" aria-label="Prompt templates">
+      <button type="button" aria-pressed="true" data-template="">Free form</button>
+      <button type="button" aria-pressed="false" data-template="Rewrite this in a friendly tone: ">Rewrite tone</button>
+      <button type="button" aria-pressed="false" data-template="Summarize this text in three bullets: ">Summarize text</button>
+      <button type="button" aria-pressed="false" data-template="Explain what this code does: ">Explain code</button>
+    </div>
+    <form id="chat" class="lab-editor">
+      <label for="prompt" class="sr-only">Prompt</label>
+      <textarea id="prompt" rows="5" maxlength="4000" required placeholder="Enter content"></textarea>
+      <div class="editor-actions">
+        <button id="clear-prompt" type="button" class="icon-button secondary-button" aria-label="Clear prompt">×</button>
+        <button id="send" type="submit" class="icon-button" aria-label="Generate response">➤</button>
+      </div>
+    </form>
+    <div class="results-sheet">
+      <div class="sheet-handle" aria-hidden="true"></div>
+      <div class="result-tabs" role="tablist" aria-label="Request result">
+        <button id="response-tab" type="button" role="tab" aria-controls="response-panel" aria-selected="true">✧ Response</button>
+        <button id="benchmark-tab" type="button" role="tab" aria-controls="benchmark-panel" aria-selected="false" tabindex="-1">◷ Benchmark</button>
+      </div>
+      <div id="response-panel" role="tabpanel" aria-labelledby="response-tab">
+        <pre id="answer" aria-live="polite">Ready when the server is connected.</pre>
+      </div>
+      <div id="benchmark-panel" role="tabpanel" aria-labelledby="benchmark-tab" hidden>
+        <p class="muted" id="lab-run-mode">Run a prompt to view its timings.</p>
+        <dl class="benchmark-grid">
+          <div><dt>First token</dt><dd id="first-token">Unavailable</dd></div>
+          <div><dt>Prefill speed</dt><dd id="prefill-speed">Unavailable</dd></div>
+          <div><dt>Decode speed</dt><dd id="decode-speed">Unavailable</dd></div>
+          <div><dt>Latency</dt><dd id="lab-latency">Unavailable</dd></div>
+        </dl>
+      </div>
+    </div>
+    <dialog id="model-config" aria-labelledby="config-title">
+      <form id="config-form">
+        <h2 id="config-title">Model settings</h2>
+        <label for="generation-limit">Max generated tokens</label>
+        <input id="generation-limit" type="number" value="128" min="1" max="512" required>
+        <p class="muted">Threads, context, and accelerator are set on the inference server.</p>
+        <div class="dialog-actions">
+          <button id="cancel-config" class="secondary-button" type="button">Cancel</button>
+          <button type="submit">OK</button>
+        </div>
+      </form>
+    </dialog>
+  </section>
+
+  <section id="models" class="screen subpage" hidden>
+    <a class="back" href="#home">← Home</a>
+    <h1>Prompt Lab models</h1>
+    <p class="muted">GGUF profiles for llama.cpp. Prompt Lab uses the model loaded on your server.</p>
+    <p id="catalogue-status" class="muted" role="status">Loading model profiles…</p>
+    <div class="model-list" id="model-profiles"></div>
+  </section>
+
+  <section id="edge-server" class="screen subpage" hidden>
+    <a class="back" href="#home">← Home</a>
+    <h1>Edge Server</h1>
+    <p class="muted" id="server-mode"></p>
+    <div class="metrics-grid" aria-label="Telemetry">
+      <article><span>Connection</span><strong id="server-connection">Unknown</strong></article>
+      <article><span>Active model</span><strong id="server-model">Unavailable</strong></article>
+      <article><span>Last request</span><strong id="latency">Unavailable</strong></article>
+      <article><span>Generation</span><strong id="speed">Unavailable</strong></article>
+      <article><span>Available device RAM</span><strong id="ram">Unavailable</strong></article>
+      <article><span>Battery temperature</span><strong id="battery">Unavailable</strong></article>
+      <article><span>Dashboard uptime</span><strong id="uptime">0 s</strong></article>
+      <article><span>Observed errors</span><strong id="errors">0</strong></article>
+    </div>
+    <p id="snapshot" class="muted">No device telemetry snapshot supplied.</p>
+  </section>
+
+  <section id="flight-recorder" class="screen subpage" hidden>
+    <a class="back" href="#home">← Home</a>
+    <h1>Edge Flight Recorder</h1>
+    <p class="muted">Recent inference requests. Evidence exports include observed phone and Mac runs.</p>
+    <div class="panel">
+      <div class="history-actions">
+        <label for="evidence-format">Format</label>
+        <select id="evidence-format"><option value="json">JSON</option><option value="csv">CSV</option></select>
+        <button type="button" id="export-evidence">Export Evidence</button>
+      </div>
+      <p class="muted" id="history-status" aria-live="polite">Loading history…</p>
+      <div class="history-scroll">
+        <table aria-label="Recent inference requests">
+          <thead><tr><th>Time / request</th><th>Mode</th><th>Model</th><th>Result</th><th>Latency</th><th>Speed</th><th>RAM before / after</th><th>Battery</th></tr></thead>
+          <tbody id="history"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <section id="auto-tune" class="screen subpage" hidden>
+    <a class="back" href="#home">← Home</a>
+    <h1>Edge Auto-Tune</h1>
+    <div class="panel">
+      <p class="muted" id="tune-status" aria-live="polite">No tuning run yet.</p>
+      <ul id="tune-models"></ul>
+    </div>
+  </section>
+</main>
+</body>
+</html>

@@ -8,6 +8,7 @@ from . import autotune, recorder
 from .benchmark import telemetry
 from .client import Client
 from .config import ROOT, Config, EdgeError
+from .models import manifest
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -52,6 +53,8 @@ class Handler(BaseHTTPRequestHandler):
                 "/style.css": ("style.css", "text/css"),
             }[self.path]
             self.send(200, (ROOT / "dashboard" / name).read_bytes(), kind)
+        elif self.path == "/api/model-profiles":
+            self.send(200, manifest())
         elif self.path == "/api/auto-tune":
             try:
                 data = json.loads(autotune.result_path().read_text())
@@ -125,11 +128,15 @@ class Handler(BaseHTTPRequestHandler):
         except (ValueError, TypeError, AttributeError):
             self.send(400, {"error": "Enter 1–4000 prompt characters"})
             return
+        max_tokens = body.get("max_tokens", 128)
+        if type(max_tokens) is not int or not 1 <= max_tokens <= 512:
+            self.send(400, {"error": "Max generated tokens must be an integer from 1 to 512"})
+            return
         if not self.server.inference_lock.acquire(blocking=False):
             self.send(429, {"error": "One request at a time; wait for the current response"})
             return
         try:
-            result = self.server.client.chat(prompt)
+            result = self.server.client.chat(prompt, max_tokens=max_tokens)
             with self.server.state_lock:
                 self.server.stats.update(
                     latency_s=result["latency_s"],
