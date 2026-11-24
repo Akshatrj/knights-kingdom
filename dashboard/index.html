@@ -27,21 +27,6 @@
       </button>
     </div>
 
-    <!-- Recent Chats -->
-    <div class="sidebar-section">
-      <div class="sidebar-section-title">Recent chats</div>
-      <label class="chat-search" id="chat-search-field" hidden>
-        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6"/><path d="m16 16 4 4"/></svg>
-        <input id="chat-search" type="search" aria-label="Search recent chats" aria-controls="recent-chats" placeholder="Find a chat" autocomplete="off">
-      </label>
-      <div class="recent-chats-list" id="recent-chats" role="list"></div>
-      <p class="chat-empty-msg" id="chat-list-message" role="status">No chats yet</p>
-      <div class="chat-storage-note" id="chat-storage-note">
-        <button id="clear-chats-btn" class="text-link" type="button" hidden>Clear all chats</button>
-        <span class="muted-note">Chats stay in this tab until it reloads or closes</span>
-      </div>
-    </div>
-
     <!-- Junkyard Tools Navigation (3 tools only) -->
     <div class="sidebar-section">
       <div class="sidebar-section-title">Junkyard AI tools</div>
@@ -324,10 +309,6 @@
         <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="5"/><path d="M12 1v2M12 21v2"/></svg>
         <span>Cycle Theme (Light / System / Dark)</span>
       </button>
-      <button class="cmd-item" type="button" data-cmd="clear-chats">
-        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
-        <span>Clear All Local Chats</span>
-      </button>
     </div>
   </div>
 </dialog>
@@ -349,7 +330,7 @@
         <div><dt>Default Model</dt><dd>Qwen3 1.7B Q4_K_M (~1.28 GB)</dd></div>
         <div><dt>Privacy</dt><dd>Browser connects to the local dashboard</dd></div>
       </dl>
-      <p class="muted-note">Chats stay in this tab while open. The configured inference server receives prompts. Flight receipts exclude prompts and responses.</p>
+      <p class="muted-note">The active chat stays in this tab until you start a new chat, reload, or close it. The configured inference server receives prompts. Flight receipts exclude prompts and responses.</p>
     </div>
   </div>
 </dialog>
