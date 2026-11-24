@@ -30,7 +30,7 @@ function initShortcutLabel() {
   const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad|iPod/i.test(navigator.userAgent || navigator.platform);
   const label = el('cmd-k-label');
   if (label) {
-    label.textContent = isMac ? 'Search ⌘K' : 'Search Ctrl+K';
+    label.textContent = isMac ? '⌘K' : 'Ctrl+K';
   }
 }
 initShortcutLabel();
@@ -80,7 +80,10 @@ function updateRoute() {
 
   for (const item of navItems) {
     const targetHash = item.dataset.hash;
-    item.classList.toggle('active', targetHash === activeScreen.id);
+    const selected = targetHash === activeScreen.id;
+    item.classList.toggle('active', selected);
+    if (selected) item.setAttribute('aria-current', 'page');
+    else item.removeAttribute('aria-current');
   }
 
   const breadcrumbCurrent = el('top-page-name');
@@ -825,9 +828,8 @@ if (clearPromptBtn) {
 async function handleSendPrompt(promptText) {
   if (!promptText?.trim() || currentAbortController) return;
   const sendBtn = el('send');
-  const sendIcon = el('send-icon');
   sendBtn.disabled = true;
-  if (sendIcon) sendIcon.textContent = '⏳';
+  sendBtn.setAttribute('aria-label', 'Sending prompt');
 
   const exchange = {
     prompt: promptText,
@@ -887,7 +889,7 @@ async function handleSendPrompt(promptText) {
     exchange.generating = false;
     currentAbortController = null;
     sendBtn.disabled = false;
-    if (sendIcon) sendIcon.textContent = '➤';
+    sendBtn.setAttribute('aria-label', 'Send prompt');
     if (currentSessionId === session.id) renderExchanges(session.exchanges);
     await Promise.all([refresh(), refreshHistory()]);
   }

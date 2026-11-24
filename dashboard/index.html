@@ -110,7 +110,7 @@
     <header class="top-nav-bar">
       <div class="top-bar-left">
         <button id="sidebar-toggle" class="icon-button" type="button" aria-label="Toggle sidebar" aria-controls="sidebar" aria-expanded="true">
-          <span class="menu-bar" aria-hidden="true"></span>
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg>
         </button>
         <div class="top-bar-title" id="top-bar-title">
           <span class="top-breadcrumb-root">Junkyard AI</span>
@@ -120,8 +120,10 @@
         <span class="mode-badge top-badge" id="top-mode-badge">UNKNOWN</span>
       </div>
 
-      <button id="cmd-k-trigger" class="cmd-pill" type="button" aria-haspopup="dialog">
-        <span id="cmd-k-label">Search</span>
+      <button id="cmd-k-trigger" class="cmd-pill" type="button" aria-label="Search" aria-haspopup="dialog">
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6"/><path d="m16 16 4 4"/></svg>
+        <span class="cmd-label">Search</span>
+        <kbd id="cmd-k-label" aria-hidden="true">Ctrl+K</kbd>
       </button>
     </header>
 
@@ -131,33 +133,31 @@
         <div class="chat-feed" id="chat-feed">
           <!-- Empty State -->
           <div class="empty-state" id="empty-state">
-            <img class="hero-logo" src="/logo.png" alt="Junkyard AI" width="136" height="136">
+            <img class="hero-logo" src="/logo.png" alt="Junkyard AI" width="112" height="112">
             <h1 class="hero-tagline">What would you like to ask?</h1>
-            <div class="prompt-suggestions" id="suggestions">
-              <button class="suggestion-chip" type="button" data-prompt="Explain local inference in simple words.">Explain local inference</button>
-              <button class="suggestion-chip" type="button" data-prompt="How does quantization save RAM on a phone?">How does quantization work?</button>
-              <button class="suggestion-chip" type="button" data-prompt="Summarize on-device AI in three bullet points.">Summarize on-device AI</button>
-              <button class="suggestion-chip" type="button" data-prompt="Compare 2 vs 4 CPU threads for on-device generation.">Compare 2 vs 4 CPU threads</button>
-            </div>
           </div>
 
           <!-- Chat Exchanges Thread Container -->
           <div class="exchanges-container" id="exchanges-container"></div>
         </div>
 
-        <button id="jump-latest-btn" class="jump-latest-btn" type="button" hidden aria-label="Jump to latest message">
-          ↓ Jump to latest
-        </button>
-
-        <!-- Command Input Bar -->
         <div class="chat-composer">
+          <button id="jump-latest-btn" class="jump-latest-btn" type="button" hidden>
+            ↓ Jump to latest
+          </button>
           <form id="chat" class="composer-form">
             <textarea id="prompt" aria-label="Prompt" rows="1" maxlength="4000" required placeholder="Ask Junkyard AI…"></textarea>
-            <div class="composer-actions">
-              <button id="clear-prompt" type="button" class="icon-button composer-clear" aria-label="Clear input">✕</button>
-              <button id="send" type="submit" class="icon-button composer-send" aria-label="Send prompt">
-                <span id="send-icon" aria-hidden="true">➤</span>
-              </button>
+            <div class="composer-toolbar">
+              <span class="composer-shortcut"><kbd>Shift</kbd> + <kbd>Enter</kbd> for a new line</span>
+              <div class="composer-actions">
+                <button id="clear-prompt" type="button" class="icon-button composer-clear" aria-label="Clear input">
+                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="m7 7 10 10M17 7 7 17"/></svg>
+                </button>
+                <button id="send" type="submit" class="icon-button composer-send" aria-label="Send prompt">
+                  <svg class="send-arrow" viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5m-6 6 6-6 6 6"/></svg>
+                  <span class="send-spinner" aria-hidden="true"></span>
+                </button>
+              </div>
             </div>
           </form>
 
@@ -166,6 +166,13 @@
               <span class="status-indicator-dot" id="input-status-dot" aria-hidden="true"></span>
               <span id="mode" class="mode-text">Checking server…</span>
             </div>
+          </div>
+
+          <div class="prompt-suggestions" id="suggestions" role="group" aria-label="Suggested prompts">
+            <button class="suggestion-chip" type="button" data-prompt="Explain local inference in simple words.">Explain local inference</button>
+            <button class="suggestion-chip" type="button" data-prompt="How does quantization save RAM on a phone?">How does quantization work?</button>
+            <button class="suggestion-chip" type="button" data-prompt="Summarize on-device AI in three bullet points.">Summarize on-device AI</button>
+            <button class="suggestion-chip" type="button" data-prompt="Compare 2 vs 4 CPU threads for on-device generation.">Compare 2 vs 4 CPU threads</button>
           </div>
         </div>
       </section>
