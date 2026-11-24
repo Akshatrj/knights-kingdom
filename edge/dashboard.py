@@ -46,11 +46,12 @@ class Handler(BaseHTTPRequestHandler):
         if not self.local_request():
             self.send(403, {"error": "Local origin required"})
             return
-        if self.path in ("/", "/app.js", "/style.css"):
+        if self.path in ("/", "/app.js", "/style.css", "/logo.png"):
             name, kind = {
                 "/": ("index.html", "text/html"),
                 "/app.js": ("app.js", "text/javascript"),
                 "/style.css": ("style.css", "text/css"),
+                "/logo.png": ("logo.png", "image/png"),
             }[self.path]
             self.send(200, (ROOT / "dashboard" / name).read_bytes(), kind)
         elif self.path == "/api/model-profiles":
