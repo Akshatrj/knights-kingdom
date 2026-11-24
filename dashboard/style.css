@@ -52,28 +52,28 @@
 
 [data-theme="dark"] {
   color-scheme: dark;
-  --bg: #171612;
-  --surface: #211f1b;
-  --surface-2: #292620;
-  --surface-3: #312c25;
-  --topbar: #1b1916;
-  --border: #3d3932;
-  --border-subtle: #34312b;
-  --text: #fafaf9;
-  --text-secondary: #d6d3d1;
-  --muted: #a8a29e;
-  --accent: #e8e2d8;
-  --accent-hover: #f2ede4;
-  --accent-fg: #1c1917;
-  --user-bubble: #e8e2d8;
-  --user-bubble-text: #1c1917;
-  --ai-surface: #211f1b;
-  --ai-border: #3d3932;
-  --success: #86c6a6;
-  --warning: #e8ba78;
-  --danger: #f4aaa5;
-  --code-bg: #171612;
-  --code-fg: #f5f5f4;
+  --bg: #000;
+  --surface: #101010;
+  --surface-2: #191919;
+  --surface-3: #242424;
+  --topbar: #000;
+  --border: #484848;
+  --border-subtle: #303030;
+  --text: #fff;
+  --text-secondary: #d6d6d6;
+  --muted: #ababab;
+  --accent: #fff;
+  --accent-hover: #e6e6e6;
+  --accent-fg: #000;
+  --user-bubble: #fff;
+  --user-bubble-text: #000;
+  --ai-surface: #101010;
+  --ai-border: #484848;
+  --success: #fff;
+  --warning: #d6d6d6;
+  --danger: #fff;
+  --code-bg: #000;
+  --code-fg: #f5f5f5;
   --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
   --shadow: 0 5px 18px rgba(0, 0, 0, 0.22);
   --shadow-lg: 0 16px 40px rgba(0, 0, 0, 0.4);
@@ -593,7 +593,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
   left: 10px;
   top: 10px;
   border-radius: 50%;
-  background: #fffdfd;
+  background: #fff;
   box-shadow: inset -8px -5px #333;
   transition: 0.2s ease-in-out;
 }
@@ -938,9 +938,9 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
   animation: pulse-avatar 1.5s infinite;
 }
 @keyframes pulse-avatar {
-  0% { box-shadow: 0 0 0 0 rgba(2, 132, 199, 0.4); }
-  70% { box-shadow: 0 0 0 8px rgba(2, 132, 199, 0); }
-  100% { box-shadow: 0 0 0 0 rgba(2, 132, 199, 0); }
+  0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 40%, transparent); }
+  70% { box-shadow: 0 0 0 8px transparent; }
+  100% { box-shadow: 0 0 0 0 transparent; }
 }
 
 .ai-content {
@@ -1584,4 +1584,34 @@ td {
   .chat-item-actions {
     opacity: 1;
   }
+}
+
+[data-theme="dark"] .status-dot,
+[data-theme="dark"] .status-indicator-dot {
+  background: var(--muted);
+  box-shadow: none;
+}
+
+[data-theme="dark"] :is(.status-dot, .status-indicator-dot).online {
+  background: var(--accent);
+}
+
+[data-theme="dark"] .status-dot.offline {
+  background: transparent;
+  border: 1px solid var(--muted);
+}
+
+[data-theme="dark"] .mode-badge:is(.real, .mac, .simulated) {
+  background: var(--surface-3);
+  color: var(--text);
+  border-color: var(--border);
+}
+
+[data-theme="dark"] .error-banner {
+  background: var(--surface);
+  border-color: var(--border);
+}
+
+[data-theme="dark"] .retry-btn {
+  color: var(--accent-fg);
 }
