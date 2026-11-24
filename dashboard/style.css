@@ -1207,6 +1207,111 @@ td {
   }
 }
 
+/* Chat Groups (Today, Yesterday, Earlier) */
+.chat-group-title {
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--muted);
+  padding: 8px 6px 2px;
+}
+
+.chat-item-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+.chat-item:hover .chat-item-actions {
+  opacity: 1;
+}
+
+.chat-item-btn {
+  background: transparent;
+  border: none;
+  color: var(--muted);
+  cursor: pointer;
+  padding: 2px 4px;
+  font-size: 11px;
+  border-radius: 4px;
+}
+.chat-item-btn:hover {
+  background: var(--surface-3);
+  color: var(--text);
+}
+
+/* Info Dialog */
+.info-dialog-inner {
+  padding: 24px;
+}
+.info-dialog-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+.info-dialog-header h2 {
+  font-size: 18px;
+  margin: 0;
+}
+.info-meta-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin: 18px 0;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 14px;
+}
+.info-meta-grid dt {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+  text-transform: uppercase;
+}
+.info-meta-grid dd {
+  margin: 2px 0 0;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+/* Auto-Tune Comparison Bar */
+.tune-bar-container {
+  margin: 16px 0;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 16px;
+}
+.tune-bar-row {
+  margin-bottom: 12px;
+}
+.tune-bar-row:last-child {
+  margin-bottom: 0;
+}
+.tune-bar-meta {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+  font-family: var(--font-mono);
+  margin-bottom: 4px;
+}
+.tune-bar-track {
+  height: 8px;
+  background: var(--surface-3);
+  border-radius: 4px;
+  overflow: hidden;
+}
+.tune-bar-fill {
+  height: 100%;
+  border-radius: 4px;
+  background: var(--accent);
+  transition: width 400ms ease;
+}
+
 /* Reduced Motion */
 @media (prefers-reduced-motion: reduce) {
   *, ::before, ::after {

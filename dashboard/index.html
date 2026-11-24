@@ -8,7 +8,7 @@
   <script>
     (function() {
       try {
-        var saved = localStorage.getItem('junkyard_theme');
+        var saved = localStorage.getItem('theme') || localStorage.getItem('junkyard_theme');
         var theme = saved || (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
         document.documentElement.setAttribute('data-theme', theme);
       } catch (_) {}
@@ -84,7 +84,7 @@
           <span class="mode-badge" id="mode-badge">CHECKING</span>
         </div>
         <div class="server-chip-sub">
-          <span id="connection">Checking connection…</span> · <a class="chip-link" href="#models">Models</a>
+          <span id="connection">Checking connection…</span> · <a class="chip-link" href="#models">Models</a> · <button id="info-btn" class="text-link info-link" type="button" aria-label="Device information">System Info ⓘ</button>
         </div>
       </div>
 
@@ -304,6 +304,27 @@
       <button class="cmd-item" type="button" data-cmd="clear-chats">
         <span>🗑</span> Clear All Local Chats
       </button>
+    </div>
+  </div>
+</dialog>
+<!-- System Info Dialog -->
+<dialog id="info-dialog" class="cmd-palette-dialog" aria-labelledby="info-dialog-title">
+  <div class="info-dialog-inner">
+    <div class="info-dialog-header">
+      <h2 id="info-dialog-title">Junkyard Edge AI Node</h2>
+      <button id="info-dialog-close" class="icon-button" type="button" aria-label="Close dialog">✕</button>
+    </div>
+    <div class="info-dialog-body">
+      <p>A private, CPU-first, local LLM node running on repurposed smartphone hardware inspired by the <em>Junkyard Computing</em> research (ASPLOS '23).</p>
+      <dl class="info-meta-grid">
+        <div><dt>Target Device</dt><dd>Realme 6 Pro (unrooted)</dd></div>
+        <div><dt>Hardware Spec</dt><dd>Snapdragon 720G · 6 GB Total RAM</dd></div>
+        <div><dt>Runtime Engine</dt><dd>llama.cpp / llama-server</dd></div>
+        <div><dt>Inference Engine</dt><dd>CPU only (GPU offload: 0 layers)</dd></div>
+        <div><dt>Default Model</dt><dd>Qwen3 1.7B Q4_K_M (~1.28 GB)</dd></div>
+        <div><dt>Privacy</dt><dd>100% Offline Loopback · Zero Cloud Transmission</dd></div>
+      </dl>
+      <p class="muted-note">Prompts and responses remain strictly in this browser's memory and are never stored or logged in flight receipts.</p>
     </div>
   </div>
 </dialog>

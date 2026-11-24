@@ -29,6 +29,7 @@ const themeStatusText = el('theme-status-text');
 function applyTheme(theme) {
   document.documentElement.setAttribute('data-theme', theme);
   try {
+    localStorage.setItem('theme', theme);
     localStorage.setItem('junkyard_theme', theme);
   } catch (_) {}
   if (themeCheckbox) {
@@ -41,7 +42,7 @@ function applyTheme(theme) {
 
 function initTheme() {
   try {
-    const saved = localStorage.getItem('junkyard_theme');
+    const saved = localStorage.getItem('theme') || localStorage.getItem('junkyard_theme');
     const prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
     const initial = saved || (prefersDark ? 'dark' : 'light');
     applyTheme(initial);
@@ -238,6 +239,9 @@ async function refreshTuning() {
     const list = el('tune-models');
     if (!list) return;
     list.replaceChildren();
+    const existingBar = el('tune-bar-chart');
+    if (existingBar) existingBar.remove();
+
     if (!result) {
       show('tune-status', 'No tuning run yet.');
       return;
@@ -246,6 +250,25 @@ async function refreshTuning() {
       ? result.mode + ' · ' + result.model + ' · context ' + result.context + ' · '
         + result.best.threads + ' threads · ' + number(result.best.median_tokens_per_second, 'tok/s')
       : result.mode + ' · No measured winner.');
+
+    if (result.best && typeof result.best.median_tokens_per_second === 'number') {
+      const barWrap = document.createElement('div');
+      barWrap.id = 'tune-bar-chart';
+      barWrap.className = 'tune-bar-container';
+      const speed = result.best.median_tokens_per_second || 0;
+      barWrap.innerHTML = `
+        <div class="tune-bar-row">
+          <div class="tune-bar-meta">
+            <span>Optimal Config: ${result.best.threads} Threads</span>
+            <strong>${number(speed, 'tok/s')}</strong>
+          </div>
+          <div class="tune-bar-track">
+            <div class="tune-bar-fill" style="width: ${Math.min(100, Math.max(15, speed * 3))}%;"></div>
+          </div>
+        </div>
+      `;
+      list.before(barWrap);
+    }
     for (const model of (result.recommendations || [])) {
       const item = document.createElement('li');
       const estimate = model.fits_estimate === null ? 'RAM unavailable'
@@ -348,26 +371,73 @@ function renderSessionsList() {
     return;
   }
 
-  for (const session of sessions) {
-    const item = document.createElement('div');
-    item.className = 'chat-item' + (session.id === currentSessionId ? ' active' : '');
-    
-    const title = document.createElement('span');
-    title.className = 'chat-item-title';
-    title.textContent = session.title || 'Untitled conversation';
-    
-    const del = document.createElement('button');
-    del.className = 'chat-item-del';
-    del.innerHTML = '✕';
-    del.title = 'Delete chat';
-    del.addEventListener('click', (e) => {
-      e.stopPropagation();
-      deleteSession(session.id);
-    });
+  const now = new Date();
+  const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const yesterdayStart = todayStart - 86400000;
 
-    item.append(title, del);
-    item.addEventListener('click', () => loadSession(session.id));
-    container.append(item);
+  const groups = {
+    'Today': [],
+    'Yesterday': [],
+    'Earlier': []
+  };
+
+  for (const session of sessions) {
+    const time = session.created_at || Date.now();
+    if (time >= todayStart) {
+      groups['Today'].push(session);
+    } else if (time >= yesterdayStart) {
+      groups['Yesterday'].push(session);
+    } else {
+      groups['Earlier'].push(session);
+    }
+  }
+
+  for (const [groupName, groupSessions] of Object.entries(groups)) {
+    if (!groupSessions.length) continue;
+    const header = document.createElement('div');
+    header.className = 'chat-group-title';
+    header.textContent = groupName;
+    container.append(header);
+
+    for (const session of groupSessions) {
+      const item = document.createElement('div');
+      item.className = 'chat-item' + (session.id === currentSessionId ? ' active' : '');
+      
+      const title = document.createElement('span');
+      title.className = 'chat-item-title';
+      title.textContent = session.title || 'Untitled conversation';
+      
+      const actions = document.createElement('div');
+      actions.className = 'chat-item-actions';
+
+      const renameBtn = document.createElement('button');
+      renameBtn.className = 'chat-item-btn';
+      renameBtn.innerHTML = '✎';
+      renameBtn.title = 'Rename chat';
+      renameBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const newTitle = prompt('Rename chat:', session.title || '');
+        if (newTitle && newTitle.trim()) {
+          session.title = newTitle.trim();
+          saveStoredSessions(sessions);
+          renderSessionsList();
+        }
+      });
+
+      const del = document.createElement('button');
+      del.className = 'chat-item-btn';
+      del.innerHTML = '✕';
+      del.title = 'Delete chat';
+      del.addEventListener('click', (e) => {
+        e.stopPropagation();
+        deleteSession(session.id);
+      });
+
+      actions.append(renameBtn, del);
+      item.append(title, actions);
+      item.addEventListener('click', () => loadSession(session.id));
+      container.append(item);
+    }
   }
 }
 
@@ -441,7 +511,22 @@ function createExchangeElement(ex) {
   const userBubble = document.createElement('div');
   userBubble.className = 'user-bubble';
   userBubble.textContent = ex.prompt;
-  userRow.append(userBubble);
+
+  const userActions = document.createElement('div');
+  userActions.className = 'turn-actions';
+  const editBtn = document.createElement('button');
+  editBtn.className = 'mini-btn';
+  editBtn.textContent = 'Edit';
+  editBtn.addEventListener('click', () => {
+    const input = el('prompt');
+    if (input) {
+      input.value = ex.prompt;
+      adjustTextareaHeight(input);
+      input.focus();
+    }
+  });
+  userActions.append(editBtn);
+  userRow.append(userBubble, userActions);
 
   // AI Row
   const aiRow = document.createElement('div');
@@ -767,6 +852,22 @@ document.querySelectorAll('.cmd-item').forEach(btn => {
     }
   });
 });
+
+/* ─── Info Dialog ─── */
+const infoBtn = el('info-btn');
+const infoDialog = el('info-dialog');
+const infoClose = el('info-dialog-close');
+if (infoBtn && infoDialog) {
+  infoBtn.addEventListener('click', () => infoDialog.showModal());
+}
+if (infoClose && infoDialog) {
+  infoClose.addEventListener('click', () => infoDialog.close());
+}
+if (infoDialog) {
+  infoDialog.addEventListener('click', (e) => {
+    if (e.target === infoDialog) infoDialog.close();
+  });
+}
 
 /* ─── Initialize stored chats on load ─── */
 renderSessionsList();
