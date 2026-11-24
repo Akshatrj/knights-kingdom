@@ -343,6 +343,11 @@ def test_dashboard_flow_and_origin_protection(mock):
         )
         with urllib.request.urlopen(req) as r:
             assert json.load(r)["simulated"]
+        with urllib.request.urlopen(url + "/api/status") as r:
+            assert json.load(r)["execution_mode"] == "SIMULATED"
+        with urllib.request.urlopen(url + "/logo.png") as r:
+            assert r.headers.get_content_type() == "image/png"
+            assert r.read().startswith(b"\x89PNG")
         req = urllib.request.Request(
             url + "/api/chat",
             data=b'{"prompt":"private"}',

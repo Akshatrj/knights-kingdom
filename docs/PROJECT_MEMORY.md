@@ -1,7 +1,9 @@
 # Junkyard Edge AI — Project Memory & Handoff
 
-**Snapshot date:** 23 November 2026 (IST)  
-**Purpose:** Give a new teammate, developer, or AI coding agent enough context to continue the existing project without losing its goals, constraints, or prior work.  
+**Snapshot date:** 23 November 2026 (IST)
+
+**Purpose:** Give a new teammate, developer, or AI coding agent enough context to continue the existing project without losing its goals, constraints, or prior work.
+
 **Status caveat:** This is a reconstruction from project briefs and a partial coding-session transcript, **not** a fresh audit of the private repository or the physical phone. Statements below distinguish confirmed decisions, previously reported code changes, and items still requiring evidence.
 
 ## 1. Read this first: the project in 60 seconds

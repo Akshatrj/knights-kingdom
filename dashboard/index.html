@@ -1,23 +1,11 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>Junkyard Edge AI — On-Device Intelligence</title>
+  <title>Junkyard AI — On-Device Intelligence</title>
   <link rel="icon" type="image/png" href="/logo.png">
-  <link rel="alternate icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Crect x='15' y='10' width='18' height='28' rx='3.5' fill='%231e293b' stroke='%2338bdf8' stroke-width='2'/%3E%3Cpath d='M24 4C14 4 6 12 6 22' stroke='%2316a34a' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="/style.css">
-  <script>
-    (function() {
-      try {
-        var mode = localStorage.getItem('theme_preference') || 'dark';
-        if (mode === 'system') {
-          mode = (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light';
-        }
-        document.documentElement.setAttribute('data-theme', mode);
-      } catch (_) {}
-    })();
-  </script>
   <script src="/app.js" defer></script>
 </head>
 <body>
@@ -26,10 +14,8 @@
   <aside class="sidebar" id="sidebar" aria-label="Sidebar navigation">
     <div class="sidebar-header">
       <a class="brand-link" href="#home">
-        <img class="brand-logo" src="/logo.png" alt="Junkyard Edge AI logo" width="30" height="30">
-        <div class="brand-text">
-          <span class="brand-name">Junkyard <span class="brand-badge">Edge AI</span></span>
-        </div>
+        <span class="brand-mark"><img class="brand-logo" src="/logo.png" alt="" width="68" height="68"></span>
+        <span class="brand-name">Junkyard AI</span>
       </a>
       <button id="sidebar-close" class="icon-button mobile-only" type="button" aria-label="Close sidebar">✕</button>
     </div>
@@ -47,20 +33,20 @@
       <div class="recent-chats-list" id="recent-chats" role="list"></div>
       <div class="chat-storage-note" id="chat-storage-note">
         <button id="clear-chats-btn" class="text-link" type="button" hidden>Clear all chats</button>
-        <span class="muted-note">Chats stay in this browser</span>
+        <span class="muted-note">Chats stay in this tab until it reloads or closes</span>
       </div>
     </div>
 
     <!-- Junkyard Tools Navigation (3 tools only) -->
     <div class="sidebar-section">
-      <div class="sidebar-section-title">Explore Junkyard tools</div>
-      <nav class="tools-nav" aria-label="Junkyard tools">
+      <div class="sidebar-section-title">Junkyard AI tools</div>
+      <nav class="tools-nav" aria-label="Junkyard AI tools">
         <a class="nav-item" href="#edge-server" data-hash="edge-server">
           <span class="nav-icon green-icon" aria-hidden="true">
             <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="2" y="3" width="20" height="7" rx="2"/><rect x="2" y="14" width="20" height="7" rx="2"/><circle cx="6" cy="6.5" r="1" fill="currentColor"/><circle cx="6" cy="17.5" r="1" fill="currentColor"/></svg>
           </span>
           <span class="nav-label">
-            <strong>Edge Server</strong>
+            <strong>AI Server</strong>
             <small>Check model & connection</small>
           </span>
         </a>
@@ -78,7 +64,7 @@
             <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>
           </span>
           <span class="nav-label">
-            <strong>Edge Auto-Tune</strong>
+            <strong>Auto-Tune</strong>
             <small>Compare CPU thread settings</small>
           </span>
         </a>
@@ -123,19 +109,20 @@
   <div class="main-viewport">
     <header class="top-nav-bar">
       <div class="top-bar-left">
-        <button id="sidebar-toggle" class="icon-button" type="button" aria-label="Toggle sidebar">
+        <button id="sidebar-toggle" class="icon-button" type="button" aria-label="Toggle sidebar" aria-controls="sidebar" aria-expanded="true">
           <span class="menu-bar" aria-hidden="true"></span>
         </button>
         <div class="top-bar-title" id="top-bar-title">
-          <span class="top-breadcrumb-root">Junkyard</span>
+          <span class="top-breadcrumb-root">Junkyard AI</span>
           <span class="top-breadcrumb-sep">/</span>
           <span class="top-breadcrumb-current" id="top-page-name">Chat</span>
         </div>
         <span class="mode-badge top-badge" id="top-mode-badge">UNKNOWN</span>
       </div>
 
-      <div class="top-bar-meta">
-      </div>
+      <button id="cmd-k-trigger" class="cmd-pill" type="button" aria-haspopup="dialog">
+        <span id="cmd-k-label">Search</span>
+      </button>
     </header>
 
     <main class="content-body">
@@ -144,12 +131,12 @@
         <div class="chat-feed" id="chat-feed">
           <!-- Empty State -->
           <div class="empty-state" id="empty-state">
-            <img class="hero-logo" src="assets/logo-mark.svg" onerror="this.onerror=null; this.src='/logo.png'" alt="Junkyard Edge AI logo" width="80" height="80">
-            <h1 class="hero-tagline">Your junk drawer, now thinking.</h1>
+            <img class="hero-logo" src="/logo.png" alt="Junkyard AI" width="136" height="136">
+            <h1 class="hero-tagline">What would you like to ask?</h1>
             <div class="prompt-suggestions" id="suggestions">
               <button class="suggestion-chip" type="button" data-prompt="Explain local inference in simple words.">Explain local inference</button>
               <button class="suggestion-chip" type="button" data-prompt="How does quantization save RAM on a phone?">How does quantization work?</button>
-              <button class="suggestion-chip" type="button" data-prompt="Summarize edge computing in three bullet points: ">Summarize edge computing</button>
+              <button class="suggestion-chip" type="button" data-prompt="Summarize on-device AI in three bullet points.">Summarize on-device AI</button>
               <button class="suggestion-chip" type="button" data-prompt="Compare 2 vs 4 CPU threads for on-device generation.">Compare 2 vs 4 CPU threads</button>
             </div>
           </div>
@@ -165,8 +152,7 @@
         <!-- Command Input Bar -->
         <div class="chat-composer">
           <form id="chat" class="composer-form">
-            <label for="prompt" class="sr-only">Prompt</label>
-            <textarea id="prompt" rows="1" maxlength="4000" required placeholder="Ask anything... (Enter to send, Shift+Enter for newline)"></textarea>
+            <textarea id="prompt" aria-label="Prompt" rows="1" maxlength="4000" required placeholder="Ask Junkyard AI…"></textarea>
             <div class="composer-actions">
               <button id="clear-prompt" type="button" class="icon-button composer-clear" aria-label="Clear input">✕</button>
               <button id="send" type="submit" class="icon-button composer-send" aria-label="Send prompt">
@@ -180,19 +166,16 @@
               <span class="status-indicator-dot" id="input-status-dot" aria-hidden="true"></span>
               <span id="mode" class="mode-text">Checking server…</span>
             </div>
-            <div id="simulated-warning" class="simulated-warning" hidden>
-              Simulated preview · No device measurements
-            </div>
           </div>
         </div>
       </section>
 
-      <!-- Screen: Edge Server -->
+      <!-- Screen: AI Server -->
       <section id="edge-server" class="screen subpage" hidden>
         <!-- Server Error / Timeout Banner -->
         <div class="error-banner" id="server-error-banner" hidden role="alert">
           <div class="error-banner-content">
-            <div class="error-banner-title" id="server-error-title">Server not reachable at http://127.0.0.1:8081</div>
+            <div class="error-banner-title" id="server-error-title">Inference server is unreachable</div>
             <div class="error-banner-meta" id="server-error-meta">Last checked: Never</div>
             <div class="error-banner-hint">Start with: <code>bash scripts/start-server.sh</code> or <code>adb forward tcp:18081 tcp:8081</code></div>
           </div>
@@ -283,7 +266,7 @@
         </div>
       </section>
 
-      <!-- Screen: Edge Auto-Tune -->
+      <!-- Screen: Auto-Tune -->
       <section id="auto-tune" class="screen subpage" hidden>
         <div class="panel">
           <p class="muted" id="tune-status" aria-live="polite">No tuning run yet.</p>
@@ -304,14 +287,14 @@
 <dialog id="command-palette" class="cmd-palette-dialog" aria-label="Command palette">
   <div class="cmd-palette-inner">
     <input type="text" id="cmd-input" class="cmd-search-input" placeholder="Type a command or jump to tool..." autocomplete="off">
-    <div class="cmd-list" id="cmd-list" role="listbox">
+    <div class="cmd-list" id="cmd-list">
       <button class="cmd-item" type="button" data-cmd="new-chat">
         <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
         <span>New chat</span>
       </button>
       <button class="cmd-item" type="button" data-cmd="goto-server">
         <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="7" rx="2"/><rect x="2" y="14" width="20" height="7" rx="2"/></svg>
-        <span>Go to Edge Server</span>
+        <span>Go to AI Server</span>
       </button>
       <button class="cmd-item" type="button" data-cmd="goto-recorder">
         <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
@@ -319,7 +302,7 @@
       </button>
       <button class="cmd-item" type="button" data-cmd="goto-autotune">
         <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><line x1="4" y1="21" x2="4" y2="14"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="20" y1="21" x2="20" y2="16"/></svg>
-        <span>Go to Edge Auto-Tune</span>
+        <span>Go to Auto-Tune</span>
       </button>
       <button class="cmd-item" type="button" data-cmd="goto-models">
         <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>
@@ -341,7 +324,7 @@
 <dialog id="info-dialog" class="cmd-palette-dialog" aria-labelledby="info-dialog-title">
   <div class="info-dialog-inner">
     <div class="info-dialog-header">
-      <h2 id="info-dialog-title">Junkyard Edge AI Node</h2>
+      <h2 id="info-dialog-title">Junkyard AI Node</h2>
       <button id="info-dialog-close" class="icon-button" type="button" aria-label="Close dialog">✕</button>
     </div>
     <div class="info-dialog-body">
@@ -352,9 +335,9 @@
         <div><dt>Runtime Engine</dt><dd>llama.cpp / llama-server</dd></div>
         <div><dt>Inference Engine</dt><dd>CPU only (GPU offload: 0 layers)</dd></div>
         <div><dt>Default Model</dt><dd>Qwen3 1.7B Q4_K_M (~1.28 GB)</dd></div>
-        <div><dt>Privacy</dt><dd>100% Offline Loopback · Zero Cloud Transmission</dd></div>
+        <div><dt>Privacy</dt><dd>Browser connects to the local dashboard</dd></div>
       </dl>
-      <p class="muted-note">Prompts and responses remain strictly in this browser's memory and are never stored or logged in flight receipts.</p>
+      <p class="muted-note">Chats stay in this tab while open. The configured inference server receives prompts. Flight receipts exclude prompts and responses.</p>
     </div>
   </div>
 </dialog>

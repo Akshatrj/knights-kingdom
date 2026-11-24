@@ -2,6 +2,7 @@ import argparse
 import json
 import threading
 import time
+from dataclasses import replace
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from . import autotune, recorder
@@ -53,7 +54,12 @@ class Handler(BaseHTTPRequestHandler):
                 "/style.css": ("style.css", "text/css"),
                 "/logo.png": ("logo.png", "image/png"),
             }[self.path]
-            self.send(200, (ROOT / "dashboard" / name).read_bytes(), kind)
+            try:
+                asset = (ROOT / "dashboard" / name).read_bytes()
+            except FileNotFoundError:
+                self.send(404, {"error": "Not found"})
+            else:
+                self.send(200, asset, kind)
         elif self.path == "/api/model-profiles":
             self.send(200, manifest())
         elif self.path == "/api/auto-tune":
@@ -80,14 +86,22 @@ class Handler(BaseHTTPRequestHandler):
             )
         elif self.path == "/api/status":
             try:
-                health = self.server.client.health()
-                models = self.server.client.models()
+                client = self.server.status_client
+                health = client.health()
+                models = client.models()
                 try:
-                    self.server.client.request("/metrics", text=True)
+                    client.request("/metrics", text=True)
                     metrics = "available"
                 except EdgeError:
                     metrics = "unavailable"
                 with self.server.state_lock:
+                    if (
+                        self.server.stats["model"] != models[0]
+                        or self.server.stats["simulated"] != health.get("simulated", False)
+                    ):
+                        self.server.stats.update(
+                            execution_mode=None, latency_s=None, tokens_per_second=None
+                        )
                     self.server.stats.update(
                         connected=True,
                         model=models[0],
@@ -96,7 +110,13 @@ class Handler(BaseHTTPRequestHandler):
                     )
             except EdgeError as e:
                 with self.server.state_lock:
-                    self.server.stats.update(connected=False, error=str(e))
+                    self.server.stats.update(
+                        connected=False,
+                        error=str(e),
+                        execution_mode=None,
+                        latency_s=None,
+                        tokens_per_second=None,
+                    )
                     self.server.stats["error_count"] += 1
             with self.server.state_lock:
                 output = dict(self.server.stats)
@@ -138,8 +158,13 @@ class Handler(BaseHTTPRequestHandler):
             return
         try:
             result = self.server.client.chat(prompt, max_tokens=max_tokens)
+            receipt = result.get("receipt") or {}
             with self.server.state_lock:
                 self.server.stats.update(
+                    model=(
+                        result["model"] or receipt.get("model_name") or self.server.stats["model"]
+                    ),
+                    execution_mode=receipt.get("execution_mode"),
                     latency_s=result["latency_s"],
                     tokens_per_second=result["timings"].get("predicted_per_second"),
                     simulated=result["simulated"],
@@ -160,11 +185,13 @@ def build_server(config, port=8090):
     server.daemon_threads = True
     # Keep connection polling responsive; inference uses independently configured timeout.
     server.client = Client(config)
+    server.status_client = Client(replace(config, timeout=min(config.timeout, 1)))
     server.started = time.monotonic()
     server.stats = dict(
         connected=False,
         model=None,
         simulated=None,
+        execution_mode=None,
         latency_s=None,
         tokens_per_second=None,
         error_count=0,

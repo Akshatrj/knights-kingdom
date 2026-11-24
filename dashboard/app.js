@@ -18,25 +18,12 @@ function setMetric(id, value, unit = '', isFailedRead = false) {
   }
 }
 
-/* ─── State & Storage ─── */
+const formatMetric = (value, unit) => Number.isFinite(value)
+  ? value.toFixed(2) + ' ' + unit : 'Not measured';
+const CHAT_TIMEOUT_MS = 120_000;
 let currentSessionId = null;
 let currentAbortController = null;
-const STORAGE_KEY = 'junkyard_chats_v1';
-
-function getStoredSessions() {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    return raw ? JSON.parse(raw) : [];
-  } catch (_) {
-    return [];
-  }
-}
-
-function saveStoredSessions(sessions) {
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(sessions));
-  } catch (_) {}
-}
+let chatSessions = [];
 
 /* ─── Keyboard Shortcut Labeling (Requirement 7) ─── */
 function initShortcutLabel() {
@@ -49,49 +36,32 @@ function initShortcutLabel() {
 initShortcutLabel();
 
 /* ─── Theme Switch Toggle (Uiverse Shaggy Owl Switch) ─── */
+const systemTheme = window.matchMedia('(prefers-color-scheme: dark)');
 let currentThemePreference = 'dark';
+try {
+  const saved = localStorage.getItem('theme_preference') || localStorage.getItem('theme');
+  if (['light', 'dark', 'system'].includes(saved)) currentThemePreference = saved;
+} catch (_) {}
+
+function renderTheme() {
+  const theme = currentThemePreference === 'system'
+    ? (systemTheme.matches ? 'dark' : 'light') : currentThemePreference;
+  document.documentElement.dataset.theme = theme;
+  el('theme-toggle-checkbox').checked = theme === 'light';
+  show('theme-switch-label', theme === 'light' ? 'Light mode' : 'Dark mode');
+}
 
 function applyTheme(theme) {
   currentThemePreference = theme;
-  try {
-    localStorage.setItem('theme_preference', theme);
-    localStorage.setItem('theme', theme);
-    localStorage.setItem('junkyard_theme', theme);
-  } catch (_) {}
-
-  document.documentElement.setAttribute('data-theme', theme);
-
-  const checkbox = el('theme-toggle-checkbox');
-  const label = el('theme-switch-label');
-  if (checkbox) {
-    checkbox.checked = (theme === 'light');
-  }
-  if (label) {
-    label.textContent = (theme === 'light') ? 'Light mode' : 'Dark mode';
-  }
+  try { localStorage.setItem('theme_preference', theme); } catch (_) {}
+  renderTheme();
 }
 
-function initTheme() {
-  let initial = 'dark';
-  try {
-    const saved = localStorage.getItem('theme_preference') || localStorage.getItem('theme');
-    if (saved === 'light' || saved === 'dark') {
-      initial = saved;
-    } else if (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches) {
-      initial = 'light';
-    }
-  } catch (_) {}
-
-  applyTheme(initial);
-
-  const checkbox = el('theme-toggle-checkbox');
-  if (checkbox) {
-    checkbox.addEventListener('change', () => {
-      applyTheme(checkbox.checked ? 'light' : 'dark');
-    });
-  }
-}
-initTheme();
+systemTheme.addEventListener('change', renderTheme);
+el('theme-toggle-checkbox').addEventListener('change', (e) => {
+  applyTheme(e.target.checked ? 'light' : 'dark');
+});
+renderTheme();
 
 /* ─── Navigation & Breadcrumbs (Requirement 5) ─── */
 const screens = [...document.querySelectorAll('.screen')];
@@ -116,9 +86,9 @@ function updateRoute() {
   const breadcrumbCurrent = el('top-page-name');
   if (breadcrumbCurrent) {
     if (activeScreen.id === 'home') breadcrumbCurrent.textContent = 'Chat';
-    else if (activeScreen.id === 'edge-server') breadcrumbCurrent.textContent = 'Edge Server';
+    else if (activeScreen.id === 'edge-server') breadcrumbCurrent.textContent = 'AI Server';
     else if (activeScreen.id === 'flight-recorder') breadcrumbCurrent.textContent = 'Flight Recorder';
-    else if (activeScreen.id === 'auto-tune') breadcrumbCurrent.textContent = 'Edge Auto-Tune';
+    else if (activeScreen.id === 'auto-tune') breadcrumbCurrent.textContent = 'Auto-Tune';
     else if (activeScreen.id === 'models') breadcrumbCurrent.textContent = 'Models Catalog';
   }
 
@@ -126,7 +96,6 @@ function updateRoute() {
   window.scrollTo(0, 0);
 }
 window.addEventListener('hashchange', updateRoute);
-updateRoute();
 
 /* ─── Collapsible Sidebar & Mobile Drawer ─── */
 const sidebar = el('sidebar');
@@ -134,23 +103,37 @@ const sidebarBackdrop = el('sidebar-backdrop');
 const sidebarToggle = el('sidebar-toggle');
 const sidebarClose = el('sidebar-close');
 
-function toggleSidebar() {
-  if (window.innerWidth <= 768) {
-    if (sidebar) sidebar.classList.toggle('open');
-    if (sidebarBackdrop) sidebarBackdrop.classList.toggle('active');
-  } else {
-    if (sidebar) sidebar.classList.toggle('collapsed');
-  }
-}
-function closeSidebar() {
-  if (sidebar) sidebar.classList.remove('open');
-  if (sidebarBackdrop) sidebarBackdrop.classList.remove('active');
-}
-if (sidebarToggle) sidebarToggle.addEventListener('click', toggleSidebar);
-if (sidebarClose) sidebarClose.addEventListener('click', closeSidebar);
-if (sidebarBackdrop) sidebarBackdrop.addEventListener('click', closeSidebar);
+const mobileSidebar = window.matchMedia('(max-width: 768px)');
 
-/* ─── Live Ticking Uptime (Requirement 4) ─── */
+function syncSidebar() {
+  const expanded = mobileSidebar.matches
+    ? sidebar.classList.contains('open') : !sidebar.classList.contains('collapsed');
+  if (!expanded && sidebar.contains(document.activeElement)) sidebarToggle.focus();
+  sidebar.inert = !expanded;
+  sidebar.setAttribute('aria-hidden', String(!expanded));
+  sidebarToggle.setAttribute('aria-expanded', String(expanded));
+  sidebarBackdrop.classList.toggle('active', mobileSidebar.matches && expanded);
+}
+
+function toggleSidebar() {
+  if (mobileSidebar.matches) sidebar.classList.toggle('open');
+  else sidebar.classList.toggle('collapsed');
+  syncSidebar();
+}
+
+function closeSidebar() {
+  sidebar.classList.remove('open');
+  syncSidebar();
+}
+
+sidebarToggle.addEventListener('click', toggleSidebar);
+sidebarClose.addEventListener('click', closeSidebar);
+sidebarBackdrop.addEventListener('click', closeSidebar);
+sidebar.querySelectorAll('a[href^="#"]').forEach(link => link.addEventListener('click', closeSidebar));
+mobileSidebar.addEventListener('change', closeSidebar);
+updateRoute();
+
+/* ─── Dashboard Uptime ─── */
 let dashboardSessionSeconds = 0;
 let lastServerUptimeReceived = null;
 let lastServerUptimeTimestamp = null;
@@ -167,7 +150,6 @@ function tickUptime() {
 setInterval(tickUptime, 1000);
 
 /* ─── Status & Telemetry Polling with 4s Timeout (Requirement 1, 2, 3) ─── */
-let serverConnected = false;
 let serverIsSimulated = false;
 let lastCheckedTimeString = 'Never';
 
@@ -198,7 +180,11 @@ function updateModePill(mode) {
   }
 }
 
-async function refresh(isManualRetry = false) {
+let statusPending = false;
+
+async function refresh() {
+  if (statusPending) return;
+  statusPending = true;
   const statusDot = el('sidebar-status-dot');
   const inputStatusDot = el('input-status-dot');
   const errorBanner = el('server-error-banner');
@@ -212,11 +198,9 @@ async function refresh(isManualRetry = false) {
 
   try {
     const response = await fetch('/api/status', { signal: controller.signal });
-    clearTimeout(timeoutId);
     if (!response.ok) throw new Error('HTTP ' + response.status + ' response');
     const s = await response.json();
 
-    serverConnected = !!s.connected;
     serverIsSimulated = !!s.simulated;
     lastCheckedTimeString = new Date().toLocaleTimeString();
 
@@ -225,24 +209,15 @@ async function refresh(isManualRetry = false) {
       lastServerUptimeTimestamp = performance.now();
     }
 
-    if (!serverConnected) {
+    setMetric('errors', s.error_count);
+    if (!s.connected) {
       throw new Error(s.error || 'Connection failed to local server backend');
     }
 
     // Hide error banner on success
     if (errorBanner) errorBanner.hidden = true;
 
-    // Execution Mode determination (Requirement 2)
-    let executionMode = 'UNKNOWN';
-    if (s.connected) {
-      if (s.simulated) {
-        executionMode = 'SIMULATED';
-      } else if (s.device_snapshot && s.device_snapshot.source === 'termux_api') {
-        executionMode = 'REAL_DEVICE';
-      } else {
-        executionMode = 'MAC_LOCAL';
-      }
-    }
+    const executionMode = s.simulated ? 'SIMULATED' : s.execution_mode || 'UNKNOWN';
     updateModePill(executionMode);
 
     // Sidebar status
@@ -257,24 +232,20 @@ async function refresh(isManualRetry = false) {
       inputStatusDot.className = 'status-indicator-dot ' + (s.connected ? 'online' : '');
     }
 
-    const simWarn = el('simulated-warning');
-    if (simWarn) simWarn.hidden = !s.simulated;
-
     const modeText = el('mode');
     if (modeText) {
-      modeText.textContent = s.simulated ? 'Simulated preview · No device measurements' : 'Live endpoint · Hardware connected';
+      modeText.textContent = s.simulated ? 'Simulated preview · No device measurements' : 'Live endpoint · ' + (executionMode === 'UNKNOWN' ? 'Mode unverified' : executionMode);
     }
 
-    // Edge Server Grouped Metrics (Requirement 3 & 4)
+    // AI Server Grouped Metrics (Requirement 3 & 4)
     setMetric('server-connection', s.connected ? 'Connected' : 'Disconnected', '', !s.connected);
     setMetric('server-model', s.connected ? s.model : null, '', !s.connected);
     setMetric('latency', s.connected ? s.latency_s : null, 's');
     setMetric('speed', s.connected ? s.tokens_per_second : null, 'tok/s');
 
-    const snap = s.device_snapshot || {};
+    const snap = s.simulated ? {} : s.device_snapshot || {};
     setMetric('ram', snap.available_ram_mb, 'MiB');
     setMetric('battery', snap.battery_temperature_c, '°C');
-    setMetric('errors', s.error_count || 0);
 
     const snapNote = el('snapshot');
     if (snapNote) {
@@ -284,8 +255,8 @@ async function refresh(isManualRetry = false) {
     }
 
   } catch (err) {
-    clearTimeout(timeoutId);
-    serverConnected = false;
+    serverIsSimulated = false;
+    show('snapshot', 'No device telemetry available.');
     lastCheckedTimeString = new Date().toLocaleTimeString();
 
     // Show Error Banner with retry & start hint (Requirement 1)
@@ -312,16 +283,18 @@ async function refresh(isManualRetry = false) {
     setMetric('battery', null, '°C');
 
   } finally {
+    clearTimeout(timeoutId);
+    statusPending = false;
     setSkeleton(false);
   }
 }
 
 const retryBtn = el('server-retry-btn');
 if (retryBtn) {
-  retryBtn.addEventListener('click', () => refresh(true));
+  retryBtn.addEventListener('click', refresh);
 }
 refresh();
-setInterval(() => refresh(false), 5000);
+setInterval(refresh, 5000);
 
 /* ─── Flight Recorder History (/api/history) ─── */
 async function refreshHistory() {
@@ -339,10 +312,10 @@ async function refreshHistory() {
         event.execution_mode || 'UNKNOWN',
         event.model_name || 'Unavailable',
         event.success ? 'Success' : (event.error_type || 'Failed'),
-        number(event.latency_s, 's'),
-        number(event.generation_tokens_per_second, 'tok/s'),
-        number(event.ram_before_mb, 'MiB') + ' / ' + number(event.ram_after_mb, 'MiB'),
-        number(event.battery_temperature_c, '°C')
+        formatMetric(event.latency_s, 's'),
+        formatMetric(event.generation_tokens_per_second, 'tok/s'),
+        formatMetric(event.ram_before_mb, 'MiB') + ' / ' + formatMetric(event.ram_after_mb, 'MiB'),
+        formatMetric(event.battery_temperature_c, '°C')
       ];
       for (const value of cells) {
         const cell = document.createElement('td');
@@ -352,7 +325,9 @@ async function refreshHistory() {
       row.title = event.request_id || '';
       tbody.append(row);
     }
-    show('history-status', events.length ? 'Latest ' + events.length + ' requests' : 'No recorded requests yet.');
+    show('history-status', events.length
+      ? 'Latest ' + events.length + (events.length === 1 ? ' request' : ' requests')
+      : 'No recorded requests yet.');
   } catch (error) {
     show('history-status', error.message);
   }
@@ -393,17 +368,23 @@ async function refreshTuning() {
       barWrap.id = 'tune-bar-chart';
       barWrap.className = 'tune-bar-container';
       const speed = result.best.median_tokens_per_second || 0;
-      barWrap.innerHTML = `
-        <div class="tune-bar-row">
-          <div class="tune-bar-meta">
-            <span>Optimal Threads: ${result.best.threads} CPU Cores</span>
-            <strong>${speed.toFixed(2)} tok/s</strong>
-          </div>
-          <div class="tune-bar-track">
-            <div class="tune-bar-fill" style="width: ${Math.min(100, Math.max(15, speed * 3))}%;"></div>
-          </div>
-        </div>
-      `;
+      const meta = document.createElement('div');
+      meta.className = 'tune-bar-meta';
+      const threads = document.createElement('span');
+      threads.textContent = 'Optimal CPU threads: ' + result.best.threads;
+      const measuredSpeed = document.createElement('strong');
+      measuredSpeed.textContent = formatMetric(speed, 'tok/s');
+      meta.append(threads, measuredSpeed);
+      barWrap.append(meta);
+      if (speed > 0) {
+        const track = document.createElement('div');
+        track.className = 'tune-bar-track';
+        const fill = document.createElement('div');
+        fill.className = 'tune-bar-fill';
+        fill.style.width = '100%';
+        track.append(fill);
+        barWrap.append(track);
+      }
       list.before(barWrap);
     }
 
@@ -491,16 +472,15 @@ function renderSessionsList() {
   const container = el('recent-chats');
   const clearBtn = el('clear-chats-btn');
   if (!container) return;
-  const sessions = getStoredSessions();
   container.replaceChildren();
 
   // Hide or show "Clear all chats" (Requirement 6)
   if (clearBtn) {
-    clearBtn.hidden = sessions.length === 0;
+    clearBtn.hidden = chatSessions.length === 0;
   }
 
   // "No chats yet" empty-state (Requirement 6)
-  if (!sessions.length) {
+  if (!chatSessions.length) {
     const emptyNotice = document.createElement('div');
     emptyNotice.className = 'chat-empty-msg';
     emptyNotice.textContent = 'No chats yet';
@@ -518,7 +498,7 @@ function renderSessionsList() {
     'Earlier': []
   };
 
-  for (const session of sessions) {
+  for (const session of chatSessions) {
     const time = session.created_at || Date.now();
     if (time >= todayStart) {
       groups['Today'].push(session);
@@ -539,11 +519,13 @@ function renderSessionsList() {
     for (const session of groupSessions) {
       const item = document.createElement('div');
       item.className = 'chat-item' + (session.id === currentSessionId ? ' active' : '');
-      
-      const title = document.createElement('span');
+      item.setAttribute('role', 'listitem');
+
+      const title = document.createElement('button');
+      title.type = 'button';
       title.className = 'chat-item-title';
       title.textContent = session.title || 'Untitled conversation';
-      
+
       const actions = document.createElement('div');
       actions.className = 'chat-item-actions';
 
@@ -556,7 +538,6 @@ function renderSessionsList() {
         const newTitle = prompt('Rename chat:', session.title || '');
         if (newTitle && newTitle.trim()) {
           session.title = newTitle.trim();
-          saveStoredSessions(sessions);
           renderSessionsList();
         }
       });
@@ -572,57 +553,57 @@ function renderSessionsList() {
 
       actions.append(renameBtn, del);
       item.append(title, actions);
-      item.addEventListener('click', () => loadSession(session.id));
+      title.addEventListener('click', () => loadSession(session.id));
       container.append(item);
     }
   }
 }
 
+function openChat(exchanges) {
+  if (location.hash !== '#home') location.hash = '#home';
+  updateRoute();
+  clearDraft();
+  userScrolledUp = false;
+  jumpLatestBtn.hidden = true;
+  renderSessionsList();
+  renderExchanges(exchanges);
+}
+
 function loadSession(id) {
-  const sessions = getStoredSessions();
-  const session = sessions.find(s => s.id === id);
+  const session = chatSessions.find(s => s.id === id);
   if (!session) return;
   currentSessionId = id;
-  renderSessionsList();
-  renderExchanges(session.exchanges);
+  openChat(session.exchanges);
+}
+
+function startNewChat() {
+  currentSessionId = null;
+  openChat([]);
+  promptInput.focus();
 }
 
 function deleteSession(id) {
-  let sessions = getStoredSessions();
-  sessions = sessions.filter(s => s.id !== id);
-  saveStoredSessions(sessions);
+  chatSessions = chatSessions.filter(session => session.id !== id);
   if (currentSessionId === id) {
     currentSessionId = null;
+    clearDraft();
     renderExchanges([]);
   }
   renderSessionsList();
 }
 
 function clearAllChats() {
-  if (confirm('Clear all local chat history? This cannot be undone.')) {
-    saveStoredSessions([]);
+  if (chatSessions.length && confirm('Clear all chats in this tab? This cannot be undone.')) {
+    chatSessions = [];
     currentSessionId = null;
+    clearDraft();
     renderSessionsList();
     renderExchanges([]);
   }
 }
-const clearChatsBtn = el('clear-chats-btn');
-if (clearChatsBtn) clearChatsBtn.addEventListener('click', clearAllChats);
 
-const newChatBtn = el('new-chat-btn');
-if (newChatBtn) {
-  newChatBtn.addEventListener('click', () => {
-    currentSessionId = null;
-    renderSessionsList();
-    renderExchanges([]);
-    location.hash = '#home';
-    updateRoute();
-    if (window.innerWidth <= 768) {
-      closeSidebar();
-    }
-    setTimeout(() => el('prompt')?.focus(), 50);
-  });
-}
+el('clear-chats-btn').addEventListener('click', clearAllChats);
+el('new-chat-btn').addEventListener('click', startNewChat);
 
 function renderExchanges(exchanges) {
   const emptyState = el('empty-state');
@@ -687,7 +668,7 @@ function createExchangeElement(ex) {
   markdown.className = 'ai-markdown';
   if (ex.generating && !ex.answer) {
     markdown.innerHTML = `
-      <div class="newtons-cradle" aria-label="Thinking...">
+      <div class="newtons-cradle" role="status" aria-label="Thinking…">
         <div class="newtons-cradle__dot"></div>
         <div class="newtons-cradle__dot"></div>
         <div class="newtons-cradle__dot"></div>
@@ -695,7 +676,7 @@ function createExchangeElement(ex) {
       </div>
     `;
   } else {
-    markdown.innerHTML = renderMarkdown(ex.answer) + (ex.generating ? '<span class="typing-caret"></span>' : '');
+    markdown.innerHTML = renderMarkdown(ex.answer);
   }
 
   markdown.querySelectorAll('.copy-code-btn').forEach(btn => {
@@ -754,11 +735,13 @@ function createExchangeElement(ex) {
   retryBtn.className = 'mini-btn';
   retryBtn.textContent = 'Retry';
   retryBtn.addEventListener('click', () => {
-    el('prompt').value = ex.prompt;
     handleSendPrompt(ex.prompt);
   });
 
-  actions.append(copyBtn, retryBtn);
+  if (!ex.generating) {
+    if (!ex.failed) actions.append(copyBtn);
+    actions.append(retryBtn);
+  }
   meta.append(actions);
 
   content.append(markdown, meta);
@@ -816,34 +799,37 @@ function adjustTextareaHeight(textarea) {
 if (promptInput) {
   promptInput.addEventListener('input', () => adjustTextareaHeight(promptInput));
   promptInput.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter' && !e.shiftKey) {
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
       e.preventDefault();
       el('chat').requestSubmit();
     }
   });
 }
 
+function clearDraft() {
+  promptInput.value = '';
+  adjustTextareaHeight(promptInput);
+}
+
 const clearPromptBtn = el('clear-prompt');
 if (clearPromptBtn) {
   clearPromptBtn.addEventListener('click', () => {
     if (promptInput) {
-      promptInput.value = '';
-      adjustTextareaHeight(promptInput);
+      clearDraft();
       promptInput.focus();
     }
   });
 }
 
-/* ─── Prompt Submission & Smooth Token Streaming ─── */
+/* ─── Prompt Submission ─── */
 async function handleSendPrompt(promptText) {
-  if (!promptText || !promptText.trim()) return;
+  if (!promptText?.trim() || currentAbortController) return;
   const sendBtn = el('send');
   const sendIcon = el('send-icon');
   sendBtn.disabled = true;
   if (sendIcon) sendIcon.textContent = '⏳';
 
   const exchange = {
-    id: 'ex_' + Date.now(),
     prompt: promptText,
     answer: '',
     generating: true,
@@ -854,27 +840,25 @@ async function handleSendPrompt(promptText) {
     simulated: serverIsSimulated
   };
 
-  let sessions = getStoredSessions();
-  let session = sessions.find(s => s.id === currentSessionId);
+  let session = chatSessions.find(s => s.id === currentSessionId);
   if (!session) {
     session = {
-      id: 'sess_' + Date.now(),
+      id: crypto.randomUUID(),
       title: promptText.slice(0, 36) + (promptText.length > 36 ? '…' : ''),
       created_at: Date.now(),
       exchanges: []
     };
     currentSessionId = session.id;
-    sessions.unshift(session);
+    chatSessions.unshift(session);
   }
   session.exchanges.push(exchange);
-  saveStoredSessions(sessions);
   renderSessionsList();
+  userScrolledUp = false;
   renderExchanges(session.exchanges);
 
-  promptInput.value = '';
-  adjustTextareaHeight(promptInput);
-
+  clearDraft();
   currentAbortController = new AbortController();
+  const timeoutId = setTimeout(() => currentAbortController.abort(), CHAT_TIMEOUT_MS);
 
   try {
     const res = await fetch('/api/chat', {
@@ -887,45 +871,26 @@ async function handleSendPrompt(promptText) {
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || 'Server error occurred');
 
-    const fullAnswer = data.answer || 'No response returned.';
+    exchange.answer = data.answer || 'No response returned.';
     exchange.speed = data.timings ? data.timings.predicted_per_second : null;
     exchange.latency = data.latency_s;
     exchange.simulated = !!data.simulated;
     if (data.model) exchange.model = data.model;
 
-    await streamResponseText(fullAnswer, (partial) => {
-      exchange.answer = partial;
-      renderExchanges(session.exchanges);
-    });
-
   } catch (err) {
-    exchange.answer = 'Error: ' + err.message;
+    exchange.answer = err.name === 'AbortError'
+      ? 'No response within 2 minutes. Try a shorter prompt or retry.'
+      : 'Error: ' + err.message;
+    exchange.failed = true;
   } finally {
+    clearTimeout(timeoutId);
     exchange.generating = false;
     currentAbortController = null;
     sendBtn.disabled = false;
     if (sendIcon) sendIcon.textContent = '➤';
-    saveStoredSessions(sessions);
-    renderExchanges(session.exchanges);
+    if (currentSessionId === session.id) renderExchanges(session.exchanges);
     await Promise.all([refresh(), refreshHistory()]);
   }
-}
-
-function streamResponseText(text, onChunk) {
-  return new Promise((resolve) => {
-    let index = 0;
-    const step = Math.max(1, Math.floor(text.length / 40));
-    const interval = setInterval(() => {
-      index += step;
-      if (index >= text.length) {
-        clearInterval(interval);
-        onChunk(text);
-        resolve();
-      } else {
-        onChunk(text.slice(0, index));
-      }
-    }, 18);
-  });
 }
 
 const chatForm = el('chat');
@@ -941,12 +906,24 @@ if (chatForm) {
 const cmdDialog = el('command-palette');
 const cmdInput = el('cmd-input');
 const cmdPill = el('cmd-k-trigger');
+const commands = [...document.querySelectorAll('.cmd-item')];
+
+function filterCommands() {
+  const query = cmdInput.value.trim().toLowerCase();
+  for (const button of commands) button.hidden = !button.textContent.toLowerCase().includes(query);
+}
+
+cmdInput.addEventListener('input', filterCommands);
+cmdInput.addEventListener('keydown', (event) => {
+  if (event.key === 'Enter' && !event.isComposing) commands.find(button => !button.hidden)?.click();
+});
 
 function openCommandPalette() {
   if (cmdDialog) {
     cmdDialog.showModal();
     if (cmdInput) {
       cmdInput.value = '';
+      filterCommands();
       cmdInput.focus();
     }
   }
@@ -977,15 +954,12 @@ if (cmdDialog) {
   });
 }
 
-document.querySelectorAll('.cmd-item').forEach(btn => {
+commands.forEach(btn => {
   btn.addEventListener('click', () => {
     const cmd = btn.dataset.cmd;
     closeCommandPalette();
     if (cmd === 'new-chat') {
-      currentSessionId = null;
-      renderExchanges([]);
-      location.hash = '#home';
-      promptInput?.focus();
+      startNewChat();
     } else if (cmd === 'goto-server') {
       location.hash = '#edge-server';
     } else if (cmd === 'goto-recorder') {
@@ -995,7 +969,7 @@ document.querySelectorAll('.cmd-item').forEach(btn => {
     } else if (cmd === 'goto-models') {
       location.hash = '#models';
     } else if (cmd === 'toggle-theme') {
-      const nextTheme = currentThemePreference === 'light' ? 'dark' : (currentThemePreference === 'dark' ? 'system' : 'light');
+      const nextTheme = currentThemePreference === 'light' ? 'system' : (currentThemePreference === 'system' ? 'dark' : 'light');
       applyTheme(nextTheme);
     } else if (cmd === 'clear-chats') {
       clearAllChats();
@@ -1019,5 +993,5 @@ if (infoDialog) {
   });
 }
 
-/* ─── Initialize stored chats on load ─── */
+/* ─── Initialize the recent-chat list ─── */
 renderSessionsList();
