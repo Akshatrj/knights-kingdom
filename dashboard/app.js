@@ -48,52 +48,46 @@ function initShortcutLabel() {
 }
 initShortcutLabel();
 
-/* ─── Theme Segmented Control: Light / System / Dark (Requirement 6) ─── */
-const themeSegButtons = [...document.querySelectorAll('.theme-seg-btn')];
-let currentThemePreference = 'system';
+/* ─── Theme Switch Toggle (Uiverse Shaggy Owl Switch) ─── */
+let currentThemePreference = 'dark';
 
-function resolveTheme(pref) {
-  if (pref === 'system') {
-    return (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light';
-  }
-  return pref;
-}
-
-function applyTheme(pref) {
-  currentThemePreference = pref;
+function applyTheme(theme) {
+  currentThemePreference = theme;
   try {
-    localStorage.setItem('theme_preference', pref);
-    localStorage.setItem('theme', resolveTheme(pref));
-    localStorage.setItem('junkyard_theme', resolveTheme(pref));
+    localStorage.setItem('theme_preference', theme);
+    localStorage.setItem('theme', theme);
+    localStorage.setItem('junkyard_theme', theme);
   } catch (_) {}
 
-  const activeTheme = resolveTheme(pref);
-  document.documentElement.setAttribute('data-theme', activeTheme);
+  document.documentElement.setAttribute('data-theme', theme);
 
-  for (const btn of themeSegButtons) {
-    const isTarget = btn.dataset.themeVal === pref;
-    btn.classList.toggle('active', isTarget);
-    btn.setAttribute('aria-pressed', isTarget ? 'true' : 'false');
+  const checkbox = el('theme-toggle-checkbox');
+  const label = el('theme-switch-label');
+  if (checkbox) {
+    checkbox.checked = (theme === 'light');
+  }
+  if (label) {
+    label.textContent = (theme === 'light') ? 'Light mode' : 'Dark mode';
   }
 }
 
 function initTheme() {
+  let initial = 'dark';
   try {
-    const saved = localStorage.getItem('theme_preference') || localStorage.getItem('theme') || 'system';
-    applyTheme(saved === 'light' || saved === 'dark' || saved === 'system' ? saved : 'system');
-  } catch (_) {
-    applyTheme('system');
-  }
+    const saved = localStorage.getItem('theme_preference') || localStorage.getItem('theme');
+    if (saved === 'light' || saved === 'dark') {
+      initial = saved;
+    } else if (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches) {
+      initial = 'light';
+    }
+  } catch (_) {}
 
-  for (const btn of themeSegButtons) {
-    btn.addEventListener('click', () => applyTheme(btn.dataset.themeVal));
-  }
+  applyTheme(initial);
 
-  if (window.matchMedia) {
-    window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
-      if (currentThemePreference === 'system') {
-        applyTheme('system');
-      }
+  const checkbox = el('theme-toggle-checkbox');
+  if (checkbox) {
+    checkbox.addEventListener('change', () => {
+      applyTheme(checkbox.checked ? 'light' : 'dark');
     });
   }
 }
@@ -134,15 +128,19 @@ function updateRoute() {
 window.addEventListener('hashchange', updateRoute);
 updateRoute();
 
-/* ─── Mobile Sidebar Drawer ─── */
+/* ─── Collapsible Sidebar & Mobile Drawer ─── */
 const sidebar = el('sidebar');
 const sidebarBackdrop = el('sidebar-backdrop');
 const sidebarToggle = el('sidebar-toggle');
 const sidebarClose = el('sidebar-close');
 
 function toggleSidebar() {
-  if (sidebar) sidebar.classList.toggle('open');
-  if (sidebarBackdrop) sidebarBackdrop.classList.toggle('active');
+  if (window.innerWidth <= 768) {
+    if (sidebar) sidebar.classList.toggle('open');
+    if (sidebarBackdrop) sidebarBackdrop.classList.toggle('active');
+  } else {
+    if (sidebar) sidebar.classList.toggle('collapsed');
+  }
 }
 function closeSidebar() {
   if (sidebar) sidebar.classList.remove('open');
@@ -618,7 +616,11 @@ if (newChatBtn) {
     renderSessionsList();
     renderExchanges([]);
     location.hash = '#home';
-    el('prompt')?.focus();
+    updateRoute();
+    if (window.innerWidth <= 768) {
+      closeSidebar();
+    }
+    setTimeout(() => el('prompt')?.focus(), 50);
   });
 }
 
@@ -683,7 +685,18 @@ function createExchangeElement(ex) {
 
   const markdown = document.createElement('div');
   markdown.className = 'ai-markdown';
-  markdown.innerHTML = renderMarkdown(ex.answer) + (ex.generating ? '<span class="typing-caret"></span>' : '');
+  if (ex.generating && !ex.answer) {
+    markdown.innerHTML = `
+      <div class="newtons-cradle" aria-label="Thinking...">
+        <div class="newtons-cradle__dot"></div>
+        <div class="newtons-cradle__dot"></div>
+        <div class="newtons-cradle__dot"></div>
+        <div class="newtons-cradle__dot"></div>
+      </div>
+    `;
+  } else {
+    markdown.innerHTML = renderMarkdown(ex.answer) + (ex.generating ? '<span class="typing-caret"></span>' : '');
+  }
 
   markdown.querySelectorAll('.copy-code-btn').forEach(btn => {
     btn.addEventListener('click', () => {
