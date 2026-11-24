@@ -1,6 +1,22 @@
 const el = id => document.getElementById(id);
 const show = (id, value) => { const node = el(id); if (node) node.textContent = value; };
-const number = (value, unit) => typeof value === 'number' && !isNaN(value) ? value.toFixed(2) + ' ' + unit : 'Not measured';
+
+/* ─── Metric Typography Formatter (Requirement 3) ─── */
+function setMetric(id, value, unit = '', isFailedRead = false) {
+  const node = el(id);
+  if (!node) return;
+  if (isFailedRead) {
+    node.textContent = 'Unavailable';
+    node.className = 'metric-val unavailable';
+  } else if (value === null || value === undefined || (typeof value === 'number' && isNaN(value))) {
+    node.textContent = 'Not measured';
+    node.className = 'metric-val not-measured';
+  } else {
+    const formatted = typeof value === 'number' ? value.toFixed(2) + (unit ? ' ' + unit : '') : String(value);
+    node.textContent = formatted;
+    node.className = 'metric-val measured';
+  }
+}
 
 /* ─── State & Storage ─── */
 let currentSessionId = null;
@@ -22,49 +38,73 @@ function saveStoredSessions(sessions) {
   } catch (_) {}
 }
 
-/* ─── Theme Management (Uiverse.io Switch) ─── */
-const themeCheckbox = el('theme-checkbox');
-const themeStatusText = el('theme-status-text');
-
-function applyTheme(theme) {
-  document.documentElement.setAttribute('data-theme', theme);
-  try {
-    localStorage.setItem('theme', theme);
-    localStorage.setItem('junkyard_theme', theme);
-  } catch (_) {}
-  if (themeCheckbox) {
-    themeCheckbox.checked = theme === 'light';
+/* ─── Keyboard Shortcut Labeling (Requirement 7) ─── */
+function initShortcutLabel() {
+  const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad|iPod/i.test(navigator.userAgent || navigator.platform);
+  const label = el('cmd-k-label');
+  if (label) {
+    label.textContent = isMac ? 'Search ⌘K' : 'Search Ctrl+K';
   }
-  if (themeStatusText) {
-    themeStatusText.textContent = theme === 'light' ? 'Light mode' : 'Dark mode';
+}
+initShortcutLabel();
+
+/* ─── Theme Segmented Control: Light / System / Dark (Requirement 6) ─── */
+const themeSegButtons = [...document.querySelectorAll('.theme-seg-btn')];
+let currentThemePreference = 'system';
+
+function resolveTheme(pref) {
+  if (pref === 'system') {
+    return (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light';
+  }
+  return pref;
+}
+
+function applyTheme(pref) {
+  currentThemePreference = pref;
+  try {
+    localStorage.setItem('theme_preference', pref);
+    localStorage.setItem('theme', resolveTheme(pref));
+    localStorage.setItem('junkyard_theme', resolveTheme(pref));
+  } catch (_) {}
+
+  const activeTheme = resolveTheme(pref);
+  document.documentElement.setAttribute('data-theme', activeTheme);
+
+  for (const btn of themeSegButtons) {
+    const isTarget = btn.dataset.themeVal === pref;
+    btn.classList.toggle('active', isTarget);
+    btn.setAttribute('aria-pressed', isTarget ? 'true' : 'false');
   }
 }
 
 function initTheme() {
   try {
-    const saved = localStorage.getItem('theme') || localStorage.getItem('junkyard_theme');
-    const prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
-    const initial = saved || (prefersDark ? 'dark' : 'light');
-    applyTheme(initial);
+    const saved = localStorage.getItem('theme_preference') || localStorage.getItem('theme') || 'system';
+    applyTheme(saved === 'light' || saved === 'dark' || saved === 'system' ? saved : 'system');
   } catch (_) {
-    applyTheme('light');
+    applyTheme('system');
   }
 
-  if (themeCheckbox) {
-    themeCheckbox.addEventListener('change', () => {
-      applyTheme(themeCheckbox.checked ? 'light' : 'dark');
+  for (const btn of themeSegButtons) {
+    btn.addEventListener('click', () => applyTheme(btn.dataset.themeVal));
+  }
+
+  if (window.matchMedia) {
+    window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
+      if (currentThemePreference === 'system') {
+        applyTheme('system');
+      }
     });
   }
 }
 initTheme();
 
-/* ─── Navigation & Hash Routing ─── */
+/* ─── Navigation & Breadcrumbs (Requirement 5) ─── */
 const screens = [...document.querySelectorAll('.screen')];
 const navItems = [...document.querySelectorAll('.tools-nav .nav-item')];
 
 function updateRoute() {
   let hash = location.hash.slice(1);
-  // Rule 5: #prompt-lab must NOT 404: redirect it to #home
   if (hash === 'prompt-lab') {
     location.hash = '#home';
     return;
@@ -79,13 +119,13 @@ function updateRoute() {
     item.classList.toggle('active', targetHash === activeScreen.id);
   }
 
-  const topTitle = el('top-bar-title');
-  if (topTitle) {
-    if (activeScreen.id === 'home') topTitle.textContent = 'Chat';
-    else if (activeScreen.id === 'edge-server') topTitle.textContent = 'Edge Server';
-    else if (activeScreen.id === 'flight-recorder') topTitle.textContent = 'Flight Recorder';
-    else if (activeScreen.id === 'auto-tune') topTitle.textContent = 'Edge Auto-Tune';
-    else if (activeScreen.id === 'models') topTitle.textContent = 'Models Catalog';
+  const breadcrumbCurrent = el('top-page-name');
+  if (breadcrumbCurrent) {
+    if (activeScreen.id === 'home') breadcrumbCurrent.textContent = 'Chat';
+    else if (activeScreen.id === 'edge-server') breadcrumbCurrent.textContent = 'Edge Server';
+    else if (activeScreen.id === 'flight-recorder') breadcrumbCurrent.textContent = 'Flight Recorder';
+    else if (activeScreen.id === 'auto-tune') breadcrumbCurrent.textContent = 'Edge Auto-Tune';
+    else if (activeScreen.id === 'models') breadcrumbCurrent.textContent = 'Models Catalog';
   }
 
   closeSidebar();
@@ -101,94 +141,189 @@ const sidebarToggle = el('sidebar-toggle');
 const sidebarClose = el('sidebar-close');
 
 function toggleSidebar() {
-  sidebar.classList.toggle('open');
-  sidebarBackdrop.classList.toggle('active');
+  if (sidebar) sidebar.classList.toggle('open');
+  if (sidebarBackdrop) sidebarBackdrop.classList.toggle('active');
 }
 function closeSidebar() {
-  sidebar.classList.remove('open');
-  sidebarBackdrop.classList.remove('active');
+  if (sidebar) sidebar.classList.remove('open');
+  if (sidebarBackdrop) sidebarBackdrop.classList.remove('active');
 }
 if (sidebarToggle) sidebarToggle.addEventListener('click', toggleSidebar);
 if (sidebarClose) sidebarClose.addEventListener('click', closeSidebar);
 if (sidebarBackdrop) sidebarBackdrop.addEventListener('click', closeSidebar);
 
-/* ─── Telemetry & Server Polling (/api/status) ─── */
+/* ─── Live Ticking Uptime (Requirement 4) ─── */
+let dashboardSessionSeconds = 0;
+let lastServerUptimeReceived = null;
+let lastServerUptimeTimestamp = null;
+
+function tickUptime() {
+  dashboardSessionSeconds += 1;
+  let currentUptime = dashboardSessionSeconds;
+  if (lastServerUptimeReceived !== null && lastServerUptimeTimestamp !== null) {
+    const elapsedSincePoll = (performance.now() - lastServerUptimeTimestamp) / 1000;
+    currentUptime = Math.floor(lastServerUptimeReceived + elapsedSincePoll);
+  }
+  setMetric('uptime', currentUptime, 's');
+}
+setInterval(tickUptime, 1000);
+
+/* ─── Status & Telemetry Polling with 4s Timeout (Requirement 1, 2, 3) ─── */
 let serverConnected = false;
 let serverIsSimulated = false;
+let lastCheckedTimeString = 'Never';
 
-async function refresh() {
+function setSkeleton(isLoading) {
+  const cards = document.querySelectorAll('#edge-server .metric-card');
+  for (const c of cards) {
+    c.classList.toggle('skeleton', isLoading);
+  }
+}
+
+function updateModePill(mode) {
+  const sidebarBadge = el('mode-badge');
+  const topBadge = el('top-mode-badge');
+  const cleanMode = mode || 'UNKNOWN';
+
+  let badgeClass = 'mode-badge unknown';
+  if (cleanMode === 'REAL_DEVICE') badgeClass = 'mode-badge real';
+  else if (cleanMode === 'MAC_LOCAL') badgeClass = 'mode-badge mac';
+  else if (cleanMode === 'SIMULATED') badgeClass = 'mode-badge simulated';
+
+  if (sidebarBadge) {
+    sidebarBadge.textContent = cleanMode;
+    sidebarBadge.className = badgeClass;
+  }
+  if (topBadge) {
+    topBadge.textContent = cleanMode;
+    topBadge.className = badgeClass + ' top-badge';
+  }
+}
+
+async function refresh(isManualRetry = false) {
+  const statusDot = el('sidebar-status-dot');
+  const inputStatusDot = el('input-status-dot');
+  const errorBanner = el('server-error-banner');
+
+  if (statusDot) statusDot.className = 'status-dot checking';
+  setSkeleton(true);
+
+  // 4s Timeout via AbortController (Requirement 1)
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 4000);
+
   try {
-    const response = await fetch('/api/status');
-    if (!response.ok) throw new Error('Dashboard status unavailable');
+    const response = await fetch('/api/status', { signal: controller.signal });
+    clearTimeout(timeoutId);
+    if (!response.ok) throw new Error('HTTP ' + response.status + ' response');
     const s = await response.json();
+
     serverConnected = !!s.connected;
     serverIsSimulated = !!s.simulated;
+    lastCheckedTimeString = new Date().toLocaleTimeString();
 
-    const connectionStr = s.connected ? 'Connected' : 'Disconnected';
+    if (s.dashboard_uptime_s !== undefined && s.dashboard_uptime_s !== null) {
+      lastServerUptimeReceived = s.dashboard_uptime_s;
+      lastServerUptimeTimestamp = performance.now();
+    }
+
+    if (!serverConnected) {
+      throw new Error(s.error || 'Connection failed to local server backend');
+    }
+
+    // Hide error banner on success
+    if (errorBanner) errorBanner.hidden = true;
+
+    // Execution Mode determination (Requirement 2)
+    let executionMode = 'UNKNOWN';
+    if (s.connected) {
+      if (s.simulated) {
+        executionMode = 'SIMULATED';
+      } else if (s.device_snapshot && s.device_snapshot.source === 'termux_api') {
+        executionMode = 'REAL_DEVICE';
+      } else {
+        executionMode = 'MAC_LOCAL';
+      }
+    }
+    updateModePill(executionMode);
+
+    // Sidebar status
     const modelStr = s.connected ? s.model : 'Model unavailable';
-    const modeStr = !s.connected ? 'Server disconnected'
-      : s.simulated ? 'Simulated preview · No device measurements'
-      : 'Live endpoint · Hardware unverified';
-
-    show('connection', connectionStr);
-    show('server-connection', connectionStr);
-    show('mode', modeStr);
-    show('server-mode', modeStr);
     show('model', modelStr);
-    show('server-model', modelStr);
+    show('connection', s.connected ? 'Connected' : 'Disconnected');
 
-    const statusDot = el('sidebar-status-dot');
-    const inputStatusDot = el('input-status-dot');
     if (statusDot) {
-      statusDot.className = 'status-dot ' + (s.connected ? (s.simulated ? 'simulated' : 'online') : '');
+      statusDot.className = 'status-dot ' + (s.simulated ? 'simulated' : 'online');
     }
     if (inputStatusDot) {
       inputStatusDot.className = 'status-indicator-dot ' + (s.connected ? 'online' : '');
     }
 
-    const modeBadge = el('mode-badge');
-    const topModeBadge = el('top-mode-badge');
-    const modeText = !s.connected ? 'OFFLINE' : (s.simulated ? 'SIMULATED' : 'REAL_DEVICE');
-    const badgeClass = 'mode-badge ' + (!s.connected ? '' : (s.simulated ? 'simulated' : 'real'));
-    if (modeBadge) {
-      modeBadge.textContent = modeText;
-      modeBadge.className = badgeClass;
-    }
-    if (topModeBadge) {
-      topModeBadge.textContent = modeText;
-      topModeBadge.className = badgeClass + ' top-badge';
-    }
-
     const simWarn = el('simulated-warning');
     if (simWarn) simWarn.hidden = !s.simulated;
 
-    const promptInput = el('prompt');
-    const sendBtn = el('send');
-    if (!s.connected) {
-      if (promptInput) promptInput.placeholder = 'Server disconnected. Check connection in Edge Server…';
-    } else {
-      if (promptInput) promptInput.placeholder = 'Ask anything... (Enter to send, Shift+Enter for newline)';
+    const modeText = el('mode');
+    if (modeText) {
+      modeText.textContent = s.simulated ? 'Simulated preview · No device measurements' : 'Live endpoint · Hardware connected';
     }
 
-    show('latency', number(s.connected ? s.latency_s : null, 's'));
-    show('speed', number(s.connected ? s.tokens_per_second : null, 'tok/s'));
-    show('uptime', number(s.dashboard_uptime_s, 's'));
-    show('errors', s.error_count);
+    // Edge Server Grouped Metrics (Requirement 3 & 4)
+    setMetric('server-connection', s.connected ? 'Connected' : 'Disconnected', '', !s.connected);
+    setMetric('server-model', s.connected ? s.model : null, '', !s.connected);
+    setMetric('latency', s.connected ? s.latency_s : null, 's');
+    setMetric('speed', s.connected ? s.tokens_per_second : null, 'tok/s');
 
-    const t = s.device_snapshot || {};
-    show('ram', number(t.available_ram_mb, 'MiB'));
-    show('battery', number(t.battery_temperature_c, '°C'));
-    show('snapshot', t.captured_at ? `Snapshot: ${t.source}; ${new Date(t.captured_at * 1000).toLocaleString()}. Metrics: ${s.metrics}.` : `No device telemetry snapshot supplied. Metrics: ${s.metrics}.`);
-  } catch (e) {
+    const snap = s.device_snapshot || {};
+    setMetric('ram', snap.available_ram_mb, 'MiB');
+    setMetric('battery', snap.battery_temperature_c, '°C');
+    setMetric('errors', s.error_count || 0);
+
+    const snapNote = el('snapshot');
+    if (snapNote) {
+      snapNote.textContent = snap.captured_at
+        ? `Snapshot: ${snap.source}; ${new Date(snap.captured_at * 1000).toLocaleString()}. Metrics: ${s.metrics}.`
+        : `No device telemetry snapshot supplied. Metrics: ${s.metrics || 'unknown'}.`;
+    }
+
+  } catch (err) {
+    clearTimeout(timeoutId);
     serverConnected = false;
+    lastCheckedTimeString = new Date().toLocaleTimeString();
+
+    // Show Error Banner with retry & start hint (Requirement 1)
+    if (errorBanner) {
+      errorBanner.hidden = false;
+      const errorMeta = el('server-error-meta');
+      if (errorMeta) errorMeta.textContent = `Last checked: ${lastCheckedTimeString} · (${err.name === 'AbortError' ? '4s timeout exceeded' : err.message})`;
+    }
+
+    updateModePill('UNKNOWN');
+    if (statusDot) statusDot.className = 'status-dot offline';
+    if (inputStatusDot) inputStatusDot.className = 'status-indicator-dot';
+
+    show('model', 'Model unavailable');
     show('connection', 'Disconnected');
-    show('server-connection', 'Disconnected');
-    show('mode', e.message);
-    show('server-mode', e.message);
+    const modeText = el('mode');
+    if (modeText) modeText.textContent = 'Server unreachable';
+
+    setMetric('server-connection', 'Offline', '', true);
+    setMetric('server-model', null, '', true);
+    setMetric('latency', null, 's');
+    setMetric('speed', null, 'tok/s');
+    setMetric('ram', null, 'MiB');
+    setMetric('battery', null, '°C');
+
+  } finally {
+    setSkeleton(false);
   }
 }
+
+const retryBtn = el('server-retry-btn');
+if (retryBtn) {
+  retryBtn.addEventListener('click', () => refresh(true));
+}
 refresh();
-setInterval(refresh, 5000);
+setInterval(() => refresh(false), 5000);
 
 /* ─── Flight Recorder History (/api/history) ─── */
 async function refreshHistory() {
@@ -203,7 +338,7 @@ async function refreshHistory() {
       const row = document.createElement('tr');
       const cells = [
         new Date(event.timestamp).toLocaleTimeString() + ' · ' + (event.request_id ? event.request_id.slice(0, 8) : ''),
-        event.execution_mode || 'UNVERIFIED',
+        event.execution_mode || 'UNKNOWN',
         event.model_name || 'Unavailable',
         event.success ? 'Success' : (event.error_type || 'Failed'),
         number(event.latency_s, 's'),
@@ -224,9 +359,12 @@ async function refreshHistory() {
     show('history-status', error.message);
   }
 }
-el('export-evidence').addEventListener('click', () => {
-  window.location.href = '/api/evidence.' + el('evidence-format').value;
-});
+const exportBtn = el('export-evidence');
+if (exportBtn) {
+  exportBtn.addEventListener('click', () => {
+    window.location.href = '/api/evidence.' + el('evidence-format').value;
+  });
+}
 refreshHistory();
 setInterval(refreshHistory, 3000);
 
@@ -239,6 +377,7 @@ async function refreshTuning() {
     const list = el('tune-models');
     if (!list) return;
     list.replaceChildren();
+
     const existingBar = el('tune-bar-chart');
     if (existingBar) existingBar.remove();
 
@@ -248,7 +387,7 @@ async function refreshTuning() {
     }
     show('tune-status', result.best
       ? result.mode + ' · ' + result.model + ' · context ' + result.context + ' · '
-        + result.best.threads + ' threads · ' + number(result.best.median_tokens_per_second, 'tok/s')
+        + result.best.threads + ' threads · ' + (result.best.median_tokens_per_second ? result.best.median_tokens_per_second.toFixed(2) + ' tok/s' : 'Not measured')
       : result.mode + ' · No measured winner.');
 
     if (result.best && typeof result.best.median_tokens_per_second === 'number') {
@@ -259,8 +398,8 @@ async function refreshTuning() {
       barWrap.innerHTML = `
         <div class="tune-bar-row">
           <div class="tune-bar-meta">
-            <span>Optimal Config: ${result.best.threads} Threads</span>
-            <strong>${number(speed, 'tok/s')}</strong>
+            <span>Optimal Threads: ${result.best.threads} CPU Cores</span>
+            <strong>${speed.toFixed(2)} tok/s</strong>
           </div>
           <div class="tune-bar-track">
             <div class="tune-bar-fill" style="width: ${Math.min(100, Math.max(15, speed * 3))}%;"></div>
@@ -269,6 +408,7 @@ async function refreshTuning() {
       `;
       list.before(barWrap);
     }
+
     for (const model of (result.recommendations || [])) {
       const item = document.createElement('li');
       const estimate = model.fits_estimate === null ? 'RAM unavailable'
@@ -330,23 +470,16 @@ function renderMarkdown(raw) {
   if (!raw) return '';
   const escaped = escapeHtml(raw);
 
-  // Fenced Code blocks ```lang\ncode\n```
-  let formatted = escaped.replace(/```([a-zA-Z0-9_-]*)\n([\s\S]*?)```/g, (match, lang, code) => {
+  let formatted = escaped.replace(/```([a-zA-Z0-9_-]*)\n([\s\S]*?)```/g, (_, lang, code) => {
     return `<pre><div class="code-header"><span>${lang || 'text'}</span><button class="mini-btn copy-code-btn" type="button">Copy</button></div><code>${code.trim()}</code></pre>`;
   });
 
-  // Inline code `code`
   formatted = formatted.replace(/`([^`]+)`/g, '<code>$1</code>');
-
-  // Bold & Italics
   formatted = formatted.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
   formatted = formatted.replace(/\*([^*]+)\*/g, '<em>$1</em>');
-
-  // Lists (- item)
   formatted = formatted.replace(/^\s*-\s+(.*)$/gm, '<li>$1</li>');
   formatted = formatted.replace(/(<li>.*<\/li>)/s, '<ul>$1</ul>');
 
-  // Paragraphs
   const paras = formatted.split(/\n\n+/).map(p => {
     if (p.startsWith('<pre>') || p.startsWith('<ul>')) return p;
     return `<p>${p.replace(/\n/g, '<br>')}</p>`;
@@ -355,18 +488,24 @@ function renderMarkdown(raw) {
   return paras.join('');
 }
 
-/* ─── Chat Sessions & Exchanges ─── */
+/* ─── Chat Sessions & Sidebar Empty State (Requirement 6) ─── */
 function renderSessionsList() {
   const container = el('recent-chats');
+  const clearBtn = el('clear-chats-btn');
   if (!container) return;
   const sessions = getStoredSessions();
   container.replaceChildren();
 
+  // Hide or show "Clear all chats" (Requirement 6)
+  if (clearBtn) {
+    clearBtn.hidden = sessions.length === 0;
+  }
+
+  // "No chats yet" empty-state (Requirement 6)
   if (!sessions.length) {
     const emptyNotice = document.createElement('div');
-    emptyNotice.className = 'chat-item';
-    emptyNotice.style.color = 'var(--muted)';
-    emptyNotice.textContent = 'No previous chats';
+    emptyNotice.className = 'chat-empty-msg';
+    emptyNotice.textContent = 'No chats yet';
     container.append(emptyNotice);
     return;
   }
@@ -479,7 +618,7 @@ if (newChatBtn) {
     renderSessionsList();
     renderExchanges([]);
     location.hash = '#home';
-    el('prompt').focus();
+    el('prompt')?.focus();
   });
 }
 
@@ -546,7 +685,6 @@ function createExchangeElement(ex) {
   markdown.className = 'ai-markdown';
   markdown.innerHTML = renderMarkdown(ex.answer) + (ex.generating ? '<span class="typing-caret"></span>' : '');
 
-  // Add copy listener on code blocks
   markdown.querySelectorAll('.copy-code-btn').forEach(btn => {
     btn.addEventListener('click', () => {
       const code = btn.closest('pre').querySelector('code').textContent;
@@ -571,11 +709,11 @@ function createExchangeElement(ex) {
 
   const speedItem = document.createElement('span');
   speedItem.className = 'turn-meta-item';
-  speedItem.textContent = number(ex.speed, 'tok/s');
+  speedItem.textContent = typeof ex.speed === 'number' ? ex.speed.toFixed(2) + ' tok/s' : 'Not measured';
 
   const latItem = document.createElement('span');
   latItem.className = 'turn-meta-item';
-  latItem.textContent = number(ex.latency, 's');
+  latItem.textContent = typeof ex.latency === 'number' ? ex.latency.toFixed(2) + ' s' : 'Not measured';
 
   meta.append(timeItem, modelItem, speedItem, latItem);
 
@@ -742,7 +880,6 @@ async function handleSendPrompt(promptText) {
     exchange.simulated = !!data.simulated;
     if (data.model) exchange.model = data.model;
 
-    // Smooth typing stream
     await streamResponseText(fullAnswer, (partial) => {
       exchange.answer = partial;
       renderExchanges(session.exchanges);
@@ -845,8 +982,8 @@ document.querySelectorAll('.cmd-item').forEach(btn => {
     } else if (cmd === 'goto-models') {
       location.hash = '#models';
     } else if (cmd === 'toggle-theme') {
-      const current = document.documentElement.getAttribute('data-theme') || 'light';
-      applyTheme(current === 'light' ? 'dark' : 'light');
+      const nextTheme = currentThemePreference === 'light' ? 'dark' : (currentThemePreference === 'dark' ? 'system' : 'light');
+      applyTheme(nextTheme);
     } else if (cmd === 'clear-chats') {
       clearAllChats();
     }

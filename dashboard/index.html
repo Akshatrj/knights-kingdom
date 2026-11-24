@@ -3,14 +3,19 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>Junkyard Edge AI</title>
+  <title>Junkyard Edge AI — On-Device Intelligence</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Crect x='15' y='10' width='18' height='28' rx='3.5' fill='%231e293b' stroke='%2338bdf8' stroke-width='2'/%3E%3Cpath d='M24 4C14 4 6 12 6 22' stroke='%2316a34a' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E">
+  <link rel="alternate icon" href="assets/logo-mark.svg">
   <link rel="stylesheet" href="/style.css">
   <script>
     (function() {
       try {
-        var saved = localStorage.getItem('theme') || localStorage.getItem('junkyard_theme');
-        var theme = saved || (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
-        document.documentElement.setAttribute('data-theme', theme);
+        var mode = localStorage.getItem('theme_preference') || 'system';
+        var resolved = mode;
+        if (mode === 'system') {
+          resolved = (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light';
+        }
+        document.documentElement.setAttribute('data-theme', resolved);
       } catch (_) {}
     })();
   </script>
@@ -22,7 +27,7 @@
   <aside class="sidebar" id="sidebar" aria-label="Sidebar navigation">
     <div class="sidebar-header">
       <a class="brand-link" href="#home">
-        <img class="brand-logo" src="/logo.png" alt="Junkyard Edge AI logo" width="34" height="34">
+        <img class="brand-logo" src="assets/logo-mark.svg" onerror="this.onerror=null; this.src='/logo.png'" alt="Junkyard Edge AI logo" width="30" height="30">
         <div class="brand-text">
           <span class="brand-name">Junkyard <span class="brand-badge">Edge AI</span></span>
         </div>
@@ -32,7 +37,7 @@
 
     <div class="sidebar-actions">
       <button id="new-chat-btn" class="new-chat-btn" type="button">
-        <span class="btn-icon" aria-hidden="true">+</span>
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
         <span>New chat</span>
       </button>
     </div>
@@ -41,8 +46,8 @@
     <div class="sidebar-section">
       <div class="sidebar-section-title">Recent chats</div>
       <div class="recent-chats-list" id="recent-chats" role="list"></div>
-      <div class="chat-storage-note">
-        <button id="clear-chats-btn" class="text-link" type="button">Clear all chats</button>
+      <div class="chat-storage-note" id="chat-storage-note">
+        <button id="clear-chats-btn" class="text-link" type="button" hidden>Clear all chats</button>
         <span class="muted-note">Chats stay in this browser</span>
       </div>
     </div>
@@ -52,21 +57,27 @@
       <div class="sidebar-section-title">Explore Junkyard tools</div>
       <nav class="tools-nav" aria-label="Junkyard tools">
         <a class="nav-item" href="#edge-server" data-hash="edge-server">
-          <span class="nav-icon green-icon" aria-hidden="true">▤</span>
+          <span class="nav-icon green-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="2" y="3" width="20" height="7" rx="2"/><rect x="2" y="14" width="20" height="7" rx="2"/><circle cx="6" cy="6.5" r="1" fill="currentColor"/><circle cx="6" cy="17.5" r="1" fill="currentColor"/></svg>
+          </span>
           <span class="nav-label">
             <strong>Edge Server</strong>
-            <small>Check the model & connection</small>
+            <small>Check model & connection</small>
           </span>
         </a>
         <a class="nav-item" href="#flight-recorder" data-hash="flight-recorder">
-          <span class="nav-icon blue-icon" aria-hidden="true">☷</span>
+          <span class="nav-icon blue-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+          </span>
           <span class="nav-label">
             <strong>Flight Recorder</strong>
-            <small>Review & export request evidence</small>
+            <small>Review & export evidence</small>
           </span>
         </a>
         <a class="nav-item" href="#auto-tune" data-hash="auto-tune">
-          <span class="nav-icon yellow-icon" aria-hidden="true">≋</span>
+          <span class="nav-icon yellow-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>
+          </span>
           <span class="nav-label">
             <strong>Edge Auto-Tune</strong>
             <small>Compare CPU thread settings</small>
@@ -77,24 +88,40 @@
 
     <!-- Sidebar Footer -->
     <div class="sidebar-footer">
+      <!-- Status Card -->
       <div class="server-chip" id="sidebar-server-chip">
         <div class="server-chip-row">
-          <span class="status-dot" id="sidebar-status-dot" aria-hidden="true"></span>
+          <span class="status-dot checking" id="sidebar-status-dot" aria-hidden="true"></span>
           <strong class="server-model-name" id="model">Model unavailable</strong>
-          <span class="mode-badge" id="mode-badge">CHECKING</span>
+          <span class="mode-badge" id="mode-badge">UNKNOWN</span>
         </div>
         <div class="server-chip-sub">
-          <span id="connection">Checking connection…</span> · <a class="chip-link" href="#models">Models</a> · <button id="info-btn" class="text-link info-link" type="button" aria-label="Device information">System Info ⓘ</button>
+          <span id="connection">Checking connection…</span>
         </div>
       </div>
 
-      <div class="theme-row">
-        <span class="theme-label" id="theme-status-text">Light mode</span>
-        <!-- From Uiverse.io by vikramsinghnegi - https://uiverse.io/vikramsinghnegi/shaggy-owl-31 -->
-        <!-- MIT License, Copyright (c) vikramsinghnegi (vikram singh ) -->
-        <div class="toggle theme-switch">
-          <input type="checkbox" id="theme-checkbox" aria-label="Toggle light and dark theme" />
-          <label for="theme-checkbox"></label>
+      <!-- Links Row (Separated from status card) -->
+      <div class="sidebar-quick-links">
+        <a class="chip-link" href="#models">Models catalog</a>
+        <span class="link-sep">·</span>
+        <button id="info-btn" class="text-link info-link" type="button" aria-label="System info">System Info ⓘ</button>
+      </div>
+
+      <!-- Light / System / Dark Segmented Control -->
+      <div class="theme-segmented-wrap">
+        <div class="theme-segmented-control" role="radiogroup" aria-label="Theme selection">
+          <button type="button" class="theme-seg-btn" data-theme-val="light" aria-pressed="false" title="Light theme">
+            <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="5"/><path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/></svg>
+            <span>Light</span>
+          </button>
+          <button type="button" class="theme-seg-btn active" data-theme-val="system" aria-pressed="true" title="Follow system theme">
+            <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg>
+            <span>System</span>
+          </button>
+          <button type="button" class="theme-seg-btn" data-theme-val="dark" aria-pressed="false" title="Dark theme">
+            <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+            <span>Dark</span>
+          </button>
         </div>
       </div>
 
@@ -109,14 +136,22 @@
   <!-- Main Content Area -->
   <div class="main-viewport">
     <header class="top-nav-bar">
-      <button id="sidebar-toggle" class="icon-button" type="button" aria-label="Toggle sidebar">
-        <span class="menu-bar" aria-hidden="true"></span>
-      </button>
-      <div class="top-bar-title" id="top-bar-title">Chat</div>
+      <div class="top-bar-left">
+        <button id="sidebar-toggle" class="icon-button" type="button" aria-label="Toggle sidebar">
+          <span class="menu-bar" aria-hidden="true"></span>
+        </button>
+        <div class="top-bar-title" id="top-bar-title">
+          <span class="top-breadcrumb-root">Junkyard</span>
+          <span class="top-breadcrumb-sep">/</span>
+          <span class="top-breadcrumb-current" id="top-page-name">Chat</span>
+        </div>
+        <span class="mode-badge top-badge" id="top-mode-badge">UNKNOWN</span>
+      </div>
+
       <div class="top-bar-meta">
-        <span class="mode-badge top-badge" id="top-mode-badge">CHECKING</span>
-        <button id="cmd-k-trigger" class="cmd-pill" type="button" aria-label="Open command palette (Ctrl+K)">
-          <span>⌘K</span>
+        <button id="cmd-k-trigger" class="cmd-pill" type="button" aria-label="Search commands">
+          <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+          <span id="cmd-k-label">Search ⌘K</span>
         </button>
       </div>
     </header>
@@ -127,7 +162,7 @@
         <div class="chat-feed" id="chat-feed">
           <!-- Empty State -->
           <div class="empty-state" id="empty-state">
-            <img class="hero-logo" src="/logo.png" alt="Junkyard Edge AI logo" width="80" height="80">
+            <img class="hero-logo" src="assets/logo-mark.svg" onerror="this.onerror=null; this.src='/logo.png'" alt="Junkyard Edge AI logo" width="80" height="80">
             <h1 class="hero-tagline">Your junk drawer, now thinking.</h1>
             <div class="prompt-suggestions" id="suggestions">
               <button class="suggestion-chip" type="button" data-prompt="Explain local inference in simple words.">Explain local inference</button>
@@ -172,55 +207,70 @@
 
       <!-- Screen: Edge Server -->
       <section id="edge-server" class="screen subpage" hidden>
-        <div class="subpage-header">
-          <a class="back-link" href="#home">← Back to Chat</a>
-          <h1>Edge Server</h1>
-          <p class="muted" id="server-mode">Checking server status…</p>
+        <!-- Server Error / Timeout Banner -->
+        <div class="error-banner" id="server-error-banner" hidden role="alert">
+          <div class="error-banner-content">
+            <div class="error-banner-title" id="server-error-title">Server not reachable at http://127.0.0.1:8081</div>
+            <div class="error-banner-meta" id="server-error-meta">Last checked: Never</div>
+            <div class="error-banner-hint">Start with: <code>bash scripts/start-server.sh</code> or <code>adb forward tcp:18081 tcp:8081</code></div>
+          </div>
+          <button type="button" id="server-retry-btn" class="retry-btn">Retry Connection</button>
         </div>
-        <div class="metrics-grid" aria-label="Telemetry">
-          <article class="metric-card">
-            <span>Connection</span>
-            <strong id="server-connection">Unknown</strong>
-          </article>
-          <article class="metric-card">
-            <span>Active model</span>
-            <strong id="server-model">Unavailable</strong>
-          </article>
-          <article class="metric-card">
-            <span>Last request latency</span>
-            <strong id="latency">Unavailable</strong>
-          </article>
-          <article class="metric-card">
-            <span>Generation speed</span>
-            <strong id="speed">Unavailable</strong>
-          </article>
-          <article class="metric-card">
-            <span>Available device RAM</span>
-            <strong id="ram">Unavailable</strong>
-          </article>
-          <article class="metric-card">
-            <span>Battery temperature</span>
-            <strong id="battery">Unavailable</strong>
-          </article>
-          <article class="metric-card">
-            <span>Dashboard uptime</span>
-            <strong id="uptime">0 s</strong>
-          </article>
-          <article class="metric-card">
-            <span>Observed errors</span>
-            <strong id="errors">0</strong>
-          </article>
+
+        <div class="section-group">
+          <h2 class="group-title">Server Metrics</h2>
+          <div class="metrics-grid grid-server" aria-label="Server Metrics">
+            <article class="metric-card" title="Current HTTP API connection state to llama-server">
+              <span>Connection</span>
+              <strong id="server-connection" class="metric-val">Checking…</strong>
+            </article>
+            <article class="metric-card" title="Quantized GGUF weights currently loaded in memory">
+              <span>Active model</span>
+              <strong id="server-model" class="metric-val">Unavailable</strong>
+            </article>
+            <article class="metric-card" title="Round-trip time for the last prompt completion">
+              <span>Last request latency</span>
+              <strong id="latency" class="metric-val">Not measured</strong>
+            </article>
+            <article class="metric-card" title="Measured output generation tokens per second">
+              <span>Generation speed</span>
+              <strong id="speed" class="metric-val">Not measured</strong>
+            </article>
+          </div>
         </div>
-        <p id="snapshot" class="muted telemetry-note">No device telemetry snapshot supplied.</p>
+
+        <div class="section-group">
+          <h2 class="group-title">Device Telemetry</h2>
+          <div class="metrics-grid grid-device" aria-label="Device Telemetry">
+            <article class="metric-card" title="Linux MemAvailable from /proc/meminfo on target device">
+              <span>Available device RAM</span>
+              <strong id="ram" class="metric-val">Not measured</strong>
+            </article>
+            <article class="metric-card" title="Battery temperature sensor via Android Termux:API">
+              <span>Battery temperature</span>
+              <strong id="battery" class="metric-val">Not measured</strong>
+            </article>
+          </div>
+          <p id="snapshot" class="muted telemetry-note">No device telemetry snapshot supplied.</p>
+        </div>
+
+        <div class="section-group group-footer">
+          <h2 class="group-title">Dashboard Session</h2>
+          <div class="metrics-grid grid-footer" aria-label="Dashboard Session">
+            <article class="metric-card" title="Elapsed runtime since this dashboard session opened">
+              <span>Dashboard uptime</span>
+              <strong id="uptime" class="metric-val">0 s</strong>
+            </article>
+            <article class="metric-card" title="Total failed API requests or connection timeouts observed">
+              <span>Observed errors</span>
+              <strong id="errors" class="metric-val">0</strong>
+            </article>
+          </div>
+        </div>
       </section>
 
       <!-- Screen: Flight Recorder -->
       <section id="flight-recorder" class="screen subpage" hidden>
-        <div class="subpage-header">
-          <a class="back-link" href="#home">← Back to Chat</a>
-          <h1>Edge Flight Recorder</h1>
-          <p class="muted">Recent inference requests. Evidence exports include observed phone and Mac runs.</p>
-        </div>
         <div class="panel">
           <div class="history-actions">
             <label for="evidence-format">Format</label>
@@ -253,11 +303,6 @@
 
       <!-- Screen: Edge Auto-Tune -->
       <section id="auto-tune" class="screen subpage" hidden>
-        <div class="subpage-header">
-          <a class="back-link" href="#home">← Back to Chat</a>
-          <h1>Edge Auto-Tune</h1>
-          <p class="muted">Compare thread settings and model fit benchmarks on target hardware.</p>
-        </div>
         <div class="panel">
           <p class="muted" id="tune-status" aria-live="polite">No tuning run yet.</p>
           <ul class="tune-list" id="tune-models"></ul>
@@ -266,11 +311,6 @@
 
       <!-- Screen: Models Catalog -->
       <section id="models" class="screen subpage" hidden>
-        <div class="subpage-header">
-          <a class="back-link" href="#home">← Back to Chat</a>
-          <h1>Models Catalog</h1>
-          <p class="muted">Verified GGUF profiles for llama.cpp. Local inference runs the active model.</p>
-        </div>
         <p id="catalogue-status" class="muted" role="status">Loading model profiles…</p>
         <div class="model-list" id="model-profiles"></div>
       </section>
@@ -284,29 +324,37 @@
     <input type="text" id="cmd-input" class="cmd-search-input" placeholder="Type a command or jump to tool..." autocomplete="off">
     <div class="cmd-list" id="cmd-list" role="listbox">
       <button class="cmd-item" type="button" data-cmd="new-chat">
-        <span>+</span> New chat
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+        <span>New chat</span>
       </button>
       <button class="cmd-item" type="button" data-cmd="goto-server">
-        <span>▤</span> Go to Edge Server
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="7" rx="2"/><rect x="2" y="14" width="20" height="7" rx="2"/></svg>
+        <span>Go to Edge Server</span>
       </button>
       <button class="cmd-item" type="button" data-cmd="goto-recorder">
-        <span>☷</span> Go to Flight Recorder
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+        <span>Go to Flight Recorder</span>
       </button>
       <button class="cmd-item" type="button" data-cmd="goto-autotune">
-        <span>≋</span> Go to Edge Auto-Tune
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><line x1="4" y1="21" x2="4" y2="14"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="20" y1="21" x2="20" y2="16"/></svg>
+        <span>Go to Edge Auto-Tune</span>
       </button>
       <button class="cmd-item" type="button" data-cmd="goto-models">
-        <span>⌘</span> View Models Catalog
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>
+        <span>View Models Catalog</span>
       </button>
       <button class="cmd-item" type="button" data-cmd="toggle-theme">
-        <span>◑</span> Toggle Light / Dark Theme
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="5"/><path d="M12 1v2M12 21v2"/></svg>
+        <span>Cycle Theme (Light / System / Dark)</span>
       </button>
       <button class="cmd-item" type="button" data-cmd="clear-chats">
-        <span>🗑</span> Clear All Local Chats
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+        <span>Clear All Local Chats</span>
       </button>
     </div>
   </div>
 </dialog>
+
 <!-- System Info Dialog -->
 <dialog id="info-dialog" class="cmd-palette-dialog" aria-labelledby="info-dialog-title">
   <div class="info-dialog-inner">
