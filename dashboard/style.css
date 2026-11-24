@@ -225,6 +225,38 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
   padding: 0 4px;
 }
 
+.chat-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 34px;
+  margin-bottom: 4px;
+  padding-inline: 9px;
+  color: var(--muted);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.chat-search:focus-within {
+  border-color: var(--muted);
+}
+.chat-search svg {
+  flex-shrink: 0;
+}
+.chat-search input {
+  width: 100%;
+  min-width: 0;
+  padding: 6px 0;
+  background: transparent;
+  color: var(--text);
+  font: 13px var(--font-sans);
+  border: 0;
+  outline: none;
+}
+.chat-search input::placeholder {
+  color: var(--muted);
+}
+
 .recent-chats-list {
   display: flex;
   flex-direction: column;
@@ -243,6 +275,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 }
 
 .chat-empty-msg {
+  margin: 0;
   padding: 12px 8px;
   font-size: 13px;
   color: var(--muted);
@@ -853,7 +886,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 
 .hero-tagline {
   font-family: Georgia, "Times New Roman", serif;
-  font-size: clamp(30px, 4vw, 48px);
+  font-size: clamp(27px, 3.15vw, 38px);
   font-weight: 500;
   line-height: 1.14;
   margin: 0;

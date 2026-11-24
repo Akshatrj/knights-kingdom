@@ -470,24 +470,25 @@ function renderMarkdown(raw) {
   return paras.join('');
 }
 
-/* ─── Chat Sessions & Sidebar Empty State (Requirement 6) ─── */
+/* ─── Recent chats ─── */
+const chatSearch = el('chat-search');
+
 function renderSessionsList() {
   const container = el('recent-chats');
-  const clearBtn = el('clear-chats-btn');
-  if (!container) return;
+  const hasChats = chatSessions.length > 0;
+  el('clear-chats-btn').hidden = !hasChats;
+  el('chat-search-field').hidden = !hasChats;
+  if (!hasChats) chatSearch.value = '';
+
+  const query = chatSearch.value.trim().toLowerCase();
+  const matches = chatSessions.filter(session => (session.title || 'Untitled conversation')
+    .toLowerCase().includes(query));
   container.replaceChildren();
 
-  // Hide or show "Clear all chats" (Requirement 6)
-  if (clearBtn) {
-    clearBtn.hidden = chatSessions.length === 0;
-  }
-
-  // "No chats yet" empty-state (Requirement 6)
-  if (!chatSessions.length) {
-    const emptyNotice = document.createElement('div');
-    emptyNotice.className = 'chat-empty-msg';
-    emptyNotice.textContent = 'No chats yet';
-    container.append(emptyNotice);
+  const emptyNotice = el('chat-list-message');
+  emptyNotice.hidden = matches.length > 0;
+  if (!matches.length) {
+    emptyNotice.textContent = hasChats ? 'No matching chats' : 'No chats yet';
     return;
   }
 
@@ -501,7 +502,7 @@ function renderSessionsList() {
     'Earlier': []
   };
 
-  for (const session of chatSessions) {
+  for (const session of matches) {
     const time = session.created_at || Date.now();
     if (time >= todayStart) {
       groups['Today'].push(session);
@@ -605,6 +606,7 @@ function clearAllChats() {
   }
 }
 
+chatSearch.addEventListener('input', renderSessionsList);
 el('clear-chats-btn').addEventListener('click', clearAllChats);
 el('new-chat-btn').addEventListener('click', startNewChat);
 
@@ -852,6 +854,7 @@ async function handleSendPrompt(promptText) {
     };
     currentSessionId = session.id;
     chatSessions.unshift(session);
+    chatSearch.value = '';
   }
   session.exchanges.push(exchange);
   renderSessionsList();

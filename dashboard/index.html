@@ -30,7 +30,12 @@
     <!-- Recent Chats -->
     <div class="sidebar-section">
       <div class="sidebar-section-title">Recent chats</div>
+      <label class="chat-search" id="chat-search-field" hidden>
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6"/><path d="m16 16 4 4"/></svg>
+        <input id="chat-search" type="search" aria-label="Search recent chats" aria-controls="recent-chats" placeholder="Find a chat" autocomplete="off">
+      </label>
       <div class="recent-chats-list" id="recent-chats" role="list"></div>
+      <p class="chat-empty-msg" id="chat-list-message" role="status">No chats yet</p>
       <div class="chat-storage-note" id="chat-storage-note">
         <button id="clear-chats-btn" class="text-link" type="button" hidden>Clear all chats</button>
         <span class="muted-note">Chats stay in this tab until it reloads or closes</span>
