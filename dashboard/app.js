@@ -21,8 +21,9 @@ function setMetric(id, value, unit = '', isFailedRead = false) {
 const formatMetric = (value, unit) => Number.isFinite(value)
   ? value.toFixed(2) + ' ' + unit : 'Not measured';
 const CHAT_TIMEOUT_MS = 120_000;
-let currentExchanges = [];
+let currentSessionId = null;
 let currentAbortController = null;
+let chatSessions = [];
 
 /* ─── Keyboard Shortcut Labeling (Requirement 7) ─── */
 function initShortcutLabel() {
@@ -469,18 +470,142 @@ function renderMarkdown(raw) {
   return paras.join('');
 }
 
-/* ─── Active chat ─── */
-function startNewChat() {
-  currentExchanges = [];
+/* ─── Chat Sessions & Sidebar Empty State (Requirement 6) ─── */
+function renderSessionsList() {
+  const container = el('recent-chats');
+  const clearBtn = el('clear-chats-btn');
+  if (!container) return;
+  container.replaceChildren();
+
+  // Hide or show "Clear all chats" (Requirement 6)
+  if (clearBtn) {
+    clearBtn.hidden = chatSessions.length === 0;
+  }
+
+  // "No chats yet" empty-state (Requirement 6)
+  if (!chatSessions.length) {
+    const emptyNotice = document.createElement('div');
+    emptyNotice.className = 'chat-empty-msg';
+    emptyNotice.textContent = 'No chats yet';
+    container.append(emptyNotice);
+    return;
+  }
+
+  const now = new Date();
+  const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const yesterdayStart = todayStart - 86400000;
+
+  const groups = {
+    'Today': [],
+    'Yesterday': [],
+    'Earlier': []
+  };
+
+  for (const session of chatSessions) {
+    const time = session.created_at || Date.now();
+    if (time >= todayStart) {
+      groups['Today'].push(session);
+    } else if (time >= yesterdayStart) {
+      groups['Yesterday'].push(session);
+    } else {
+      groups['Earlier'].push(session);
+    }
+  }
+
+  for (const [groupName, groupSessions] of Object.entries(groups)) {
+    if (!groupSessions.length) continue;
+    const header = document.createElement('div');
+    header.className = 'chat-group-title';
+    header.textContent = groupName;
+    container.append(header);
+
+    for (const session of groupSessions) {
+      const item = document.createElement('div');
+      item.className = 'chat-item' + (session.id === currentSessionId ? ' active' : '');
+      item.setAttribute('role', 'listitem');
+
+      const title = document.createElement('button');
+      title.type = 'button';
+      title.className = 'chat-item-title';
+      title.textContent = session.title || 'Untitled conversation';
+
+      const actions = document.createElement('div');
+      actions.className = 'chat-item-actions';
+
+      const renameBtn = document.createElement('button');
+      renameBtn.className = 'chat-item-btn';
+      renameBtn.innerHTML = '✎';
+      renameBtn.title = 'Rename chat';
+      renameBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const newTitle = prompt('Rename chat:', session.title || '');
+        if (newTitle && newTitle.trim()) {
+          session.title = newTitle.trim();
+          renderSessionsList();
+        }
+      });
+
+      const del = document.createElement('button');
+      del.className = 'chat-item-btn';
+      del.innerHTML = '✕';
+      del.title = 'Delete chat';
+      del.addEventListener('click', (e) => {
+        e.stopPropagation();
+        deleteSession(session.id);
+      });
+
+      actions.append(renameBtn, del);
+      item.append(title, actions);
+      title.addEventListener('click', () => loadSession(session.id));
+      container.append(item);
+    }
+  }
+}
+
+function openChat(exchanges) {
   if (location.hash !== '#home') location.hash = '#home';
   updateRoute();
   clearDraft();
   userScrolledUp = false;
   jumpLatestBtn.hidden = true;
-  renderExchanges(currentExchanges);
+  renderSessionsList();
+  renderExchanges(exchanges);
+}
+
+function loadSession(id) {
+  const session = chatSessions.find(s => s.id === id);
+  if (!session) return;
+  currentSessionId = id;
+  openChat(session.exchanges);
+}
+
+function startNewChat() {
+  currentSessionId = null;
+  openChat([]);
   promptInput.focus();
 }
 
+function deleteSession(id) {
+  chatSessions = chatSessions.filter(session => session.id !== id);
+  if (currentSessionId === id) {
+    currentSessionId = null;
+    clearDraft();
+    renderExchanges([]);
+  }
+  renderSessionsList();
+}
+
+function clearAllChats() {
+  if (chatSessions.length && confirm('Clear all chats in this tab? This cannot be undone.')) {
+    chatSessions = [];
+    currentSessionId = null;
+    clearDraft();
+    renderSessionsList();
+    renderExchanges([]);
+  }
+}
+
+el('clear-chats-btn').addEventListener('click', clearAllChats);
 el('new-chat-btn').addEventListener('click', startNewChat);
 
 function renderExchanges(exchanges) {
@@ -717,10 +842,21 @@ async function handleSendPrompt(promptText) {
     simulated: serverIsSimulated
   };
 
-  const exchanges = currentExchanges;
-  exchanges.push(exchange);
+  let session = chatSessions.find(s => s.id === currentSessionId);
+  if (!session) {
+    session = {
+      id: crypto.randomUUID(),
+      title: promptText.slice(0, 36) + (promptText.length > 36 ? '…' : ''),
+      created_at: Date.now(),
+      exchanges: []
+    };
+    currentSessionId = session.id;
+    chatSessions.unshift(session);
+  }
+  session.exchanges.push(exchange);
+  renderSessionsList();
   userScrolledUp = false;
-  renderExchanges(exchanges);
+  renderExchanges(session.exchanges);
 
   clearDraft();
   currentAbortController = new AbortController();
@@ -754,7 +890,7 @@ async function handleSendPrompt(promptText) {
     currentAbortController = null;
     sendBtn.disabled = false;
     sendBtn.setAttribute('aria-label', 'Send prompt');
-    if (currentExchanges === exchanges) renderExchanges(exchanges);
+    if (currentSessionId === session.id) renderExchanges(session.exchanges);
     await Promise.all([refresh(), refreshHistory()]);
   }
 }
@@ -837,6 +973,8 @@ commands.forEach(btn => {
     } else if (cmd === 'toggle-theme') {
       const nextTheme = currentThemePreference === 'light' ? 'system' : (currentThemePreference === 'system' ? 'dark' : 'light');
       applyTheme(nextTheme);
+    } else if (cmd === 'clear-chats') {
+      clearAllChats();
     }
   });
 });
@@ -856,3 +994,6 @@ if (infoDialog) {
     if (e.target === infoDialog) infoDialog.close();
   });
 }
+
+/* ─── Initialize the recent-chat list ─── */
+renderSessionsList();
