@@ -73,7 +73,7 @@ function updateRoute() {
     location.hash = '#home';
     return;
   }
-  const activeScreen = screens.find(s => s.id === hash) || el('home');
+  const activeScreen = screens.find(s => s.id === hash.split('/')[0]) || el('home');
   for (const s of screens) {
     s.hidden = s !== activeScreen;
   }
@@ -300,11 +300,22 @@ refresh();
 setInterval(refresh, 5000);
 
 /* ─── Flight Recorder History (/api/history) ─── */
+let lastFocusedReceipt = '';
+function selectedReceipt() {
+  const match = location.hash.match(/^#flight-recorder\/([a-f0-9-]{36})$/i);
+  return match ? match[1] : '';
+}
+
 async function refreshHistory() {
+  const target = selectedReceipt();
+  if (!target) lastFocusedReceipt = '';
   try {
-    const response = await fetch('/api/history');
+    const query = target ? '?request_id=' + encodeURIComponent(target) : '';
+    const response = await fetch('/api/history' + query);
     if (!response.ok) throw new Error('History unavailable');
-    const {events} = await response.json();
+    const {events, selected} = await response.json();
+    if (target !== selectedReceipt()) return;
+    if (selected && !events.some(event => event.request_id === target)) events.unshift(selected);
     const tbody = el('history');
     if (!tbody) return;
     tbody.replaceChildren();
@@ -326,11 +337,22 @@ async function refreshHistory() {
         row.append(cell);
       }
       row.title = event.request_id || '';
+      if (target && event.request_id === target) {
+        row.className = 'receipt-selected';
+        row.setAttribute('aria-current', 'true');
+      }
       tbody.append(row);
     }
     show('history-status', events.length
       ? 'Latest ' + events.length + (events.length === 1 ? ' request' : ' requests')
       : 'No recorded requests yet.');
+    if (target) {
+      show('history-status', selected ? 'Receipt ' + target : 'Receipt ' + target + ' is not available yet.');
+      if (selected && target !== lastFocusedReceipt) {
+        tbody.querySelector('.receipt-selected')?.scrollIntoView({block: 'nearest'});
+        lastFocusedReceipt = target;
+      }
+    }
   } catch (error) {
     show('history-status', error.message);
   }
@@ -341,6 +363,9 @@ if (exportBtn) {
     window.location.href = '/api/evidence.' + el('evidence-format').value;
   });
 }
+window.addEventListener('hashchange', () => {
+  if (location.hash.startsWith('#flight-recorder')) refreshHistory();
+});
 refreshHistory();
 setInterval(refreshHistory, 3000);
 
@@ -626,7 +651,14 @@ function renderExchanges(exchanges) {
   scrollToBottom();
 }
 
+const replyNodes = new WeakMap();
+
+function selectedReply(exchange) {
+  return exchange.versions[exchange.selected];
+}
+
 function createExchangeElement(ex) {
+  const reply = selectedReply(ex);
   const turn = document.createElement('div');
   turn.className = 'exchange-turn';
 
@@ -661,7 +693,7 @@ function createExchangeElement(ex) {
   threadLine.className = 'thread-line';
 
   const avatar = document.createElement('div');
-  avatar.className = 'ai-avatar' + (ex.generating ? ' pulsing' : '');
+  avatar.className = 'ai-avatar' + (reply.generating ? ' pulsing' : '');
   avatar.textContent = 'AI';
 
   const content = document.createElement('div');
@@ -669,7 +701,8 @@ function createExchangeElement(ex) {
 
   const markdown = document.createElement('div');
   markdown.className = 'ai-markdown';
-  if (ex.generating && !ex.answer) {
+  replyNodes.set(reply, markdown);
+  if (reply.generating && !reply.answer) {
     markdown.innerHTML = `
       <div class="newtons-cradle" role="status" aria-label="Thinking…">
         <div class="newtons-cradle__dot"></div>
@@ -678,8 +711,11 @@ function createExchangeElement(ex) {
         <div class="newtons-cradle__dot"></div>
       </div>
     `;
+  } else if (reply.generating) {
+    markdown.classList.add('live-reply');
+    markdown.textContent = reply.answer;
   } else {
-    markdown.innerHTML = renderMarkdown(ex.answer);
+    markdown.innerHTML = renderMarkdown(reply.answer);
   }
 
   markdown.querySelectorAll('.copy-code-btn').forEach(btn => {
@@ -692,65 +728,95 @@ function createExchangeElement(ex) {
     });
   });
 
-  // Meta row
   const meta = document.createElement('div');
   meta.className = 'turn-meta';
 
-  const timeItem = document.createElement('span');
-  timeItem.className = 'turn-meta-item';
-  timeItem.textContent = ex.timestamp ? new Date(ex.timestamp).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'}) : '';
-
-  const modelItem = document.createElement('span');
-  modelItem.className = 'turn-meta-item';
-  modelItem.textContent = ex.model || '';
-
-  const speedItem = document.createElement('span');
-  speedItem.className = 'turn-meta-item';
-  speedItem.textContent = typeof ex.speed === 'number' ? ex.speed.toFixed(2) + ' tok/s' : 'Not measured';
-
-  const latItem = document.createElement('span');
-  latItem.className = 'turn-meta-item';
-  latItem.textContent = typeof ex.latency === 'number' ? ex.latency.toFixed(2) + ' s' : 'Not measured';
-
-  meta.append(timeItem, modelItem, speedItem, latItem);
-
-  if (ex.simulated) {
+  if (reply.simulated) {
     const simBadge = document.createElement('span');
     simBadge.className = 'mode-badge simulated';
     simBadge.textContent = 'SIMULATED';
     meta.append(simBadge);
   }
+  if (reply.status) {
+    const status = document.createElement('span');
+    status.textContent = reply.status;
+    meta.append(status);
+  }
 
   const actions = document.createElement('div');
   actions.className = 'turn-actions';
-
   const copyBtn = document.createElement('button');
   copyBtn.className = 'mini-btn';
   copyBtn.textContent = 'Copy';
   copyBtn.addEventListener('click', () => {
-    navigator.clipboard.writeText(ex.answer).then(() => {
+    navigator.clipboard.writeText(reply.answer).then(() => {
       copyBtn.textContent = 'Copied!';
       setTimeout(() => { copyBtn.textContent = 'Copy'; }, 1500);
     });
   });
 
-  const retryBtn = document.createElement('button');
-  retryBtn.className = 'mini-btn';
-  retryBtn.textContent = 'Retry';
-  retryBtn.addEventListener('click', () => {
-    handleSendPrompt(ex.prompt);
-  });
+  if (ex.versions.length > 1) {
+    const select = document.createElement('select');
+    select.className = 'reply-version';
+    select.setAttribute('aria-label', 'Response version');
+    ex.versions.forEach((_, index) => {
+      select.add(new Option(`Response ${index + 1} of ${ex.versions.length}`, index));
+    });
+    select.value = ex.selected;
+    select.disabled = reply.generating;
+    select.addEventListener('change', () => {
+      ex.selected = Number(select.value);
+      const replacement = createExchangeElement(ex);
+      turn.replaceWith(replacement);
+      replacement.querySelector('.reply-version')?.focus();
+    });
+    actions.append(select);
+  }
 
-  if (!ex.generating) {
-    if (!ex.failed) actions.append(copyBtn);
+  if (!reply.generating) {
+    if (reply.answer) actions.append(copyBtn);
+    const retryBtn = document.createElement('button');
+    retryBtn.className = 'mini-btn';
+    retryBtn.textContent = 'Retry';
+    retryBtn.addEventListener('click', () => handleSendPrompt(ex.prompt, ex));
     actions.append(retryBtn);
+    meta.append(replyDetails(reply));
   }
   meta.append(actions);
-
   content.append(markdown, meta);
   aiRow.append(threadLine, avatar, content);
   turn.append(userRow, aiRow);
   return turn;
+}
+
+function replyDetails(reply) {
+  const details = document.createElement('details');
+  details.className = 'reply-details';
+  details.open = !!reply.detailsOpen;
+  details.addEventListener('toggle', () => { reply.detailsOpen = details.open; });
+  const summary = document.createElement('summary');
+  summary.textContent = 'Details';
+  const rows = document.createElement('dl');
+  for (const [label, value] of [
+    ['Model', reply.model || 'Unavailable'],
+    ['Time', new Date(reply.timestamp).toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'})],
+    ['Latency', formatMetric(reply.latency, 's')],
+    ['Generation speed', formatMetric(reply.speed, 'tok/s')],
+  ]) {
+    const term = document.createElement('dt');
+    const description = document.createElement('dd');
+    term.textContent = label;
+    description.textContent = value;
+    rows.append(term, description);
+  }
+  details.append(summary, rows);
+  if (reply.requestId) {
+    const link = document.createElement('a');
+    link.href = '#flight-recorder/' + encodeURIComponent(reply.requestId);
+    link.textContent = 'View Flight Recorder receipt';
+    details.append(link);
+  }
+  return details;
 }
 
 /* ─── Smart Scroll to Bottom ─── */
@@ -825,22 +891,60 @@ if (clearPromptBtn) {
 }
 
 /* ─── Prompt Submission ─── */
-async function handleSendPrompt(promptText) {
-  if (!promptText?.trim() || currentAbortController) return;
-  const sendBtn = el('send');
-  sendBtn.disabled = true;
-  sendBtn.setAttribute('aria-label', 'Sending prompt');
+async function readReply(response, onEvent) {
+  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+  let pending = '';
+  let finished = false;
+  try {
+    while (true) {
+      const {done, value} = await reader.read();
+      if (done) break;
+      pending += value;
+      let lineEnd;
+      while ((lineEnd = pending.indexOf('\n')) !== -1) {
+        const line = pending.slice(0, lineEnd);
+        pending = pending.slice(lineEnd + 1);
+        if (!line) continue;
+        const event = JSON.parse(line);
+        onEvent(event);
+        if (event.type === 'final') finished = true;
+      }
+    }
+    if (!finished) throw new Error('Connection ended before the reply finished.');
+  } finally {
+    reader.releaseLock();
+  }
+}
 
-  const exchange = {
-    prompt: promptText,
-    answer: '',
-    generating: true,
-    timestamp: Date.now(),
-    model: el('model')?.textContent || 'Local Model',
-    speed: null,
-    latency: null,
-    simulated: serverIsSimulated
-  };
+function recentContext(exchanges, prompt) {
+  const encoder = new TextEncoder();
+  const decoder = new TextDecoder();
+  const decode = bytes => decoder.decode(bytes).replace(/\uFFFD$/, '');
+  let budget = Math.min(512, 640 - encoder.encode(prompt).length);
+  const history = [];
+  for (let i = exchanges.length - 1; i >= 0 && history.length < 3 && budget >= 32; i -= 1) {
+    const exchange = exchanges[i];
+    const reply = selectedReply(exchange);
+    if (!reply.completed || !reply.answer) continue;
+    let user = encoder.encode(exchange.prompt);
+    let assistant = encoder.encode(reply.answer);
+    if (user.length + assistant.length > budget) {
+      if (history.length) break;
+      user = user.slice(0, budget >> 1);
+      assistant = assistant.slice(0, budget - user.length);
+    }
+    budget -= user.length + assistant.length;
+    const turn = {user: decode(user), assistant: decode(assistant)};
+    if (turn.user.trim() && turn.assistant.trim()) history.unshift(turn);
+  }
+  return history;
+}
+
+const stopBtn = el('stop');
+stopBtn.addEventListener('click', () => currentAbortController?.abort('stopped'));
+
+async function handleSendPrompt(promptText, retry = null) {
+  if (!promptText?.trim() || currentAbortController) return;
 
   let session = chatSessions.find(s => s.id === currentSessionId);
   if (!session) {
@@ -853,43 +957,75 @@ async function handleSendPrompt(promptText) {
     currentSessionId = session.id;
     chatSessions.unshift(session);
   }
-  session.exchanges.push(exchange);
-  renderSessionsList();
-  userScrolledUp = false;
-  renderExchanges(session.exchanges);
 
-  clearDraft();
-  currentAbortController = new AbortController();
-  const timeoutId = setTimeout(() => currentAbortController.abort(), CHAT_TIMEOUT_MS);
+  const index = retry ? session.exchanges.indexOf(retry) : session.exchanges.length;
+  if (index < 0) return;
+  const context = recentContext(session.exchanges.slice(0, index), promptText);
+
+  const exchange = retry || {prompt: promptText, versions: [], selected: 0};
+  const model = el('model').textContent;
+  const reply = {answer: '', generating: true, simulated: serverIsSimulated, timestamp: Date.now(),
+    model: model === 'Model unavailable' ? null : model};
+  exchange.versions.push(reply);
+  exchange.selected = exchange.versions.length - 1;
+  if (!retry) session.exchanges.push(exchange);
+  renderSessionsList();
+  if (!retry) userScrolledUp = false;
+  renderExchanges(session.exchanges);
+  if (!retry) clearDraft();
+
+  const controller = new AbortController();
+  currentAbortController = controller;
+  const sendBtn = el('send');
+  sendBtn.disabled = true;
+  sendBtn.hidden = true;
+  stopBtn.hidden = false;
+  const timeoutId = setTimeout(() => controller.abort('timed out'), CHAT_TIMEOUT_MS);
 
   try {
-    const res = await fetch('/api/chat', {
+    const response = await fetch('/api/chat', {
       method: 'POST',
       headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({prompt: promptText, max_tokens: 256}),
-      signal: currentAbortController.signal
+      body: JSON.stringify({prompt: promptText, history: context, stream: true, alternate: !!retry, max_tokens: 256}),
+      signal: controller.signal
     });
 
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.error || 'Server error occurred');
-
-    exchange.answer = data.answer || 'No response returned.';
-    exchange.speed = data.timings ? data.timings.predicted_per_second : null;
-    exchange.latency = data.latency_s;
-    exchange.simulated = !!data.simulated;
-    if (data.model) exchange.model = data.model;
-
-  } catch (err) {
-    exchange.answer = err.name === 'AbortError'
-      ? 'No response within 2 minutes. Try a shorter prompt or retry.'
-      : 'Error: ' + err.message;
-    exchange.failed = true;
+    if (!response.ok) {
+      const data = await response.json();
+      throw new Error(data.error || 'Server error occurred');
+    }
+    await readReply(response, event => {
+      if (event.type === 'start') reply.requestId = event.request_id;
+      else if (event.type === 'delta') {
+        reply.answer += event.text;
+        const node = replyNodes.get(reply);
+        if (currentSessionId === session.id && node?.isConnected) {
+          node.classList.add('live-reply');
+          node.textContent = reply.answer;
+          scrollToBottom();
+        }
+      } else if (event.type === 'final') {
+        reply.simulated = !!event.simulated;
+        if (event.model) reply.model = event.model;
+        reply.speed = event.timings?.predicted_per_second;
+        reply.latency = event.latency_s;
+        if (event.receipt) reply.requestId = event.receipt.request_id;
+        if (event.error) throw new Error(event.error);
+        reply.completed = true;
+        if (!reply.answer) reply.status = 'No response text returned.';
+      }
+    });
+  } catch (error) {
+    if (controller.signal.reason === 'stopped') reply.status = 'Stopped';
+    else if (controller.signal.reason === 'timed out') reply.status = 'No response within 2 minutes.';
+    else reply.status = 'Error: ' + error.message;
   } finally {
     clearTimeout(timeoutId);
-    exchange.generating = false;
+    reply.generating = false;
     currentAbortController = null;
+    stopBtn.hidden = true;
+    sendBtn.hidden = false;
     sendBtn.disabled = false;
-    sendBtn.setAttribute('aria-label', 'Send prompt');
     if (currentSessionId === session.id) renderExchanges(session.exchanges);
     await Promise.all([refresh(), refreshHistory()]);
   }

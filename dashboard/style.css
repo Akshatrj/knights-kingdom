@@ -1008,7 +1008,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 .turn-meta {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
+  align-items: flex-start;
   gap: 12px;
   margin-top: 12px;
   padding-top: 8px;
@@ -1017,10 +1017,36 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
   color: var(--muted);
   font-family: var(--font-mono);
 }
-.turn-meta-item {
-  display: flex;
-  align-items: center;
-  gap: 4px;
+.live-reply {
+  white-space: pre-wrap;
+}
+.reply-details {
+  min-width: 0;
+}
+.reply-details summary {
+  cursor: pointer;
+}
+.reply-details dl {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 4px 12px;
+  margin: 8px 0;
+}
+.reply-details dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+  color: var(--text);
+}
+.reply-version {
+  color: var(--text);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  font: inherit;
+  font-size: 11px;
+}
+.receipt-selected {
+  background: var(--surface-3);
 }
 .turn-actions {
   margin-left: auto;
@@ -1128,23 +1154,6 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
   opacity: 0.65;
   cursor: not-allowed;
 }
-.send-spinner,
-.composer-send:disabled .send-arrow {
-  display: none;
-}
-.composer-send:disabled .send-spinner {
-  display: block;
-  width: 14px;
-  height: 14px;
-  border: 1.5px solid currentColor;
-  border-right-color: transparent;
-  border-radius: 50%;
-  animation: composer-spin 800ms linear infinite;
-}
-@keyframes composer-spin {
-  to { transform: rotate(1turn); }
-}
-
 .composer-meta {
   display: flex;
   align-items: center;

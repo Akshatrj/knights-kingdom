@@ -1,12 +1,15 @@
 import argparse
 import http.client
 import json
+import secrets
+import threading
 import time
 import urllib.error
 import urllib.request
 
 from . import recorder
 from .config import Config, EdgeError
+from .streaming import post_stream
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -132,6 +135,63 @@ class Client:
             )
             raise
 
+    def stream_chat(self, messages, max_tokens, downstream, emit, alternate=False):
+        observation = recorder.observe(self.observation_context)
+        started = time.perf_counter()
+        interrupted = threading.Event()
+        result = {"model": None, "timings": {}, "simulated": False}
+        error = None
+        try:
+            emit("start", request_id=observation.event["request_id"] if observation else None)
+            model = self.models()[0]
+            result["model"] = model
+            result["simulated"] = self.observation_context.get("execution_mode") == "SIMULATED"
+            body = {
+                "model": model,
+                "messages": messages,
+                "max_tokens": max_tokens,
+                "seed": secrets.randbelow(2**31) if alternate else 42,
+                "temperature": 0.7 if alternate else 0,
+                "stream": True,
+                "stream_options": {"include_usage": True},
+                "chat_template_kwargs": {"enable_thinking": False},
+            }
+            with post_stream(
+                self.config.base + "/v1/chat/completions",
+                json.dumps(body).encode(),
+                {"Authorization": "Bearer " + self.config.key, "Content-Type": "application/json"},
+                downstream,
+                self.config.timeout,
+                interrupted,
+            ) as response:
+                if response.status >= 400:
+                    raise EdgeError(f"HTTP {response.status}: check model and server configuration")
+                if "text/event-stream" not in response.getheader("Content-Type", ""):
+                    raise EdgeError(
+                        "Malformed response: the server did not return an inference stream"
+                    )
+                read_chat_stream(response, result, emit)
+        except (BrokenPipeError, ConnectionResetError):
+            interrupted.set()
+        except TimeoutError:
+            error = "Request timed out; check server and reduce prompt/context"
+        except (ValueError, TypeError, AttributeError, IndexError):
+            error = "Malformed response: invalid inference stream"
+        except (OSError, http.client.HTTPException):
+            error = "Network connection interrupted"
+        except EdgeError as exc:
+            error = str(exc)
+        if interrupted.is_set():
+            error = "interrupted"
+        result["latency_s"] = time.perf_counter() - started
+        result["receipt"] = recorder.client_receipt(
+            observation, result=result, error=error, context=self.observation_context
+        )
+        result.pop("edge_receipt", None)
+        if error:
+            result["error"] = error
+        return result
+
     def _chat(self, prompt, max_tokens=128, seed=42, model=None):
         started = time.perf_counter()
         result = self.request(
@@ -165,6 +225,41 @@ class Client:
             "simulated": bool(result.get("simulated", False)),
             "edge_receipt": result.get("edge_receipt"),
         }
+
+
+def read_chat_stream(response, result, emit):
+    complete = False
+    size = 0
+    limit = 4 * 1024 * 1024
+    while line := response.readline(limit - size + 1):
+        size += len(line)
+        if size > limit:
+            raise EdgeError("Server response exceeded 4 MiB")
+        if line.startswith(b": edge_receipt "):
+            result["edge_receipt"] = json.loads(line.removeprefix(b": edge_receipt "))
+            continue
+        if not line.startswith(b"data:"):
+            continue
+        data = line[5:].strip()
+        if data == b"[DONE]":
+            complete = True
+            continue
+        item = json.loads(data)
+        if not isinstance(item, dict) or item.get("error"):
+            raise EdgeError("Malformed response or inference stream failed")
+        for key in ("usage", "timings"):
+            if isinstance(item.get(key), dict):
+                result[key] = item[key]
+        if isinstance(item.get("model"), str):
+            result["model"] = item["model"]
+        result["simulated"] |= item.get("simulated") is True
+        choices = item.get("choices") or []
+        if choices:
+            token = (choices[0].get("delta") or {}).get("content")
+            if isinstance(token, str) and token:
+                emit("delta", text=token)
+    if not complete:
+        raise EdgeError("Network connection interrupted before generation completed")
 
 
 def main():

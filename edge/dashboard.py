@@ -4,12 +4,52 @@ import threading
 import time
 from dataclasses import replace
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, urlsplit
 
 from . import autotune, recorder
 from .benchmark import telemetry
 from .client import Client
 from .config import ROOT, Config, EdgeError
 from .models import manifest
+
+
+MAX_HISTORY_TURNS = 3
+MAX_HISTORY_BYTES = 512
+
+
+def chat_messages(prompt, history):
+    if not isinstance(history, list) or len(history) > MAX_HISTORY_TURNS:
+        raise ValueError
+    for turn in history:
+        if not isinstance(turn, dict) or any(
+            not isinstance(turn.get(role), str) or not turn[role].strip()
+            for role in ("user", "assistant")
+        ):
+            raise ValueError
+
+    # Leave most of the default 1024-token phone context for the new prompt,
+    # template overhead and generation. Use bytes as a conservative history cap.
+    budget = min(MAX_HISTORY_BYTES, 640 - len(prompt.encode()))
+    messages = [{"role": "user", "content": prompt}]
+    for turn in reversed(history):
+        if budget < 32:
+            break
+        user, assistant = turn["user"].encode(), turn["assistant"].encode()
+        if len(user) + len(assistant) > budget:
+            if len(messages) > 1:
+                break
+            user = user[: budget // 2]
+            assistant = assistant[: budget - len(user)]
+        user = user.decode(errors="ignore")
+        assistant = assistant.decode(errors="ignore")
+        budget -= len(user.encode()) + len(assistant.encode())
+        if not user.strip() or not assistant.strip():
+            break
+        messages[0:0] = [
+            {"role": "user", "content": user},
+            {"role": "assistant", "content": assistant},
+        ]
+    return messages
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -68,8 +108,13 @@ class Handler(BaseHTTPRequestHandler):
             except (OSError, ValueError):
                 data = None
             self.send(200, {"result": data})
-        elif self.path == "/api/history":
-            self.send(200, {"events": recorder.read_events()[-30:][::-1]})
+        elif urlsplit(self.path).path == "/api/history":
+            request_id = parse_qs(urlsplit(self.path).query).get("request_id", [""])[0]
+            events = recorder.read_events()
+            selected = next(
+                (row for row in reversed(events) if row["request_id"] == request_id), None
+            )
+            self.send(200, {"events": events[-30:][::-1], "selected": selected})
         elif self.path in ("/api/evidence.json", "/api/evidence.csv"):
             kind = self.path.rsplit(".", 1)[-1]
             # Unknown and synthetic rows cannot be mistaken for actual observations.
@@ -94,10 +139,11 @@ class Handler(BaseHTTPRequestHandler):
                     metrics = "available"
                 except EdgeError:
                     metrics = "unavailable"
+                simulated = health.get("simulated", False)
                 with self.server.state_lock:
                     if (
                         self.server.stats["model"] != models[0]
-                        or self.server.stats["simulated"] != health.get("simulated", False)
+                        or self.server.stats["simulated"] != simulated
                     ):
                         self.server.stats.update(
                             execution_mode=None, latency_s=None, tokens_per_second=None
@@ -105,7 +151,7 @@ class Handler(BaseHTTPRequestHandler):
                     self.server.stats.update(
                         connected=True,
                         model=models[0],
-                        simulated=health.get("simulated", False),
+                        simulated=simulated,
                         metrics=metrics,
                     )
             except EdgeError as e:
@@ -146,8 +192,9 @@ class Handler(BaseHTTPRequestHandler):
             prompt = body.get("prompt")
             if not isinstance(prompt, str) or not prompt.strip() or len(prompt) > 4000:
                 raise ValueError
+            messages = chat_messages(prompt, body.get("history", []))
         except (ValueError, TypeError, AttributeError):
-            self.send(400, {"error": "Enter 1–4000 prompt characters"})
+            self.send(400, {"error": "Enter 1–4000 prompt characters and valid chat history"})
             return
         max_tokens = body.get("max_tokens", 128)
         if type(max_tokens) is not int or not 1 <= max_tokens <= 512:
@@ -157,27 +204,56 @@ class Handler(BaseHTTPRequestHandler):
             self.send(429, {"error": "One request at a time; wait for the current response"})
             return
         try:
-            result = self.server.client.chat(prompt, max_tokens=max_tokens)
-            receipt = result.get("receipt") or {}
-            with self.server.state_lock:
-                self.server.stats.update(
-                    model=(
-                        result["model"] or receipt.get("model_name") or self.server.stats["model"]
-                    ),
-                    execution_mode=receipt.get("execution_mode"),
-                    latency_s=result["latency_s"],
-                    tokens_per_second=result["timings"].get("predicted_per_second"),
-                    simulated=result["simulated"],
-                    error=None,
-                )
-            self.send(200, result)
-        except EdgeError as e:
-            with self.server.state_lock:
-                self.server.stats["error_count"] += 1
-                self.server.stats["error"] = str(e)
-            self.send(502, {"error": str(e)})
+            if body.get("stream") is True:
+                self.stream_chat(messages, max_tokens, body.get("alternate") is True)
+            else:
+                result = self.server.client.chat(prompt, max_tokens=max_tokens)
+                self.update_stats(result)
+                self.send(200, result)
+        except EdgeError as error:
+            self.update_stats({"error": str(error)})
+            self.send(502, {"error": str(error)})
         finally:
             self.server.inference_lock.release()
+
+    def update_stats(self, result):
+        with self.server.state_lock:
+            if "error" in result:
+                if result["error"] != "interrupted":
+                    self.server.stats["error_count"] += 1
+                    self.server.stats["error"] = result["error"]
+                return
+            receipt = result.get("receipt") or {}
+            model = result["model"] or receipt.get("model_name") or self.server.stats["model"]
+            self.server.stats.update(
+                model=model,
+                execution_mode=receipt.get("execution_mode"),
+                latency_s=result["latency_s"],
+                tokens_per_second=result["timings"].get("predicted_per_second"),
+                simulated=result["simulated"],
+                error=None,
+            )
+
+    def stream_chat(self, messages, max_tokens, alternate):
+        self.send_response(200)
+        self.send_header("Content-Type", "application/x-ndjson")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Connection", "close")
+        self.end_headers()
+
+        def emit(kind, **fields):
+            self.wfile.write(json.dumps({"type": kind, **fields}).encode() + b"\n")
+            self.wfile.flush()
+
+        result = self.server.client.stream_chat(
+            messages, max_tokens, self.connection, emit, alternate
+        )
+        self.update_stats(result)
+        try:
+            emit("final", **result)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
 
 
 def build_server(config, port=8090):

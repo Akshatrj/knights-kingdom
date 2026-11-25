@@ -10,6 +10,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from . import recorder
 from .client import NoRedirect
 from .config import EdgeError
+from .streaming import post_stream
 
 INFERENCE_PATHS = {
     "/v1/chat/completions",
@@ -23,6 +24,13 @@ INFERENCE_PATHS = {
     "/rerank",
     "/v1/rerank",
 }
+
+
+def requests_stream(body):
+    try:
+        return json.loads(body).get("stream") is True
+    except (ValueError, AttributeError, TypeError):
+        return False
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -47,28 +55,32 @@ class Handler(BaseHTTPRequestHandler):
             context.update(recorder.sample(self.server.telemetry, "before"))
             observation = recorder.observe(context, "managed_server")
         response_started = False
+        interrupted = threading.Event()
         try:
             length = int(self.headers.get("Content-Length", "0"))
             if not 0 <= length <= 16 * 1024 * 1024:
                 self.send_error(413)
                 return
             body = self.rfile.read(length) if self.command == "POST" else None
-            request = urllib.request.Request(
-                self.server.backend + self.path,
-                data=body,
-                method=self.command,
-                headers={
-                    k: self.headers[k]
-                    for k in ("Authorization", "Content-Type")
-                    if k in self.headers
-                },
-            )
-            try:
-                response = self.server.opener.open(request, timeout=self.server.timeout)
-            except urllib.error.HTTPError as error:
-                response = error  # Preserve native llama.cpp status, auth and error body.
-            with response:
-                status = response.code
+            headers = {
+                k: self.headers[k] for k in ("Authorization", "Content-Type") if k in self.headers
+            }
+            url = self.server.backend + self.path
+            streaming = inference and requests_stream(body)
+            if streaming:
+                response_context = post_stream(
+                    url, body, headers, self.connection, self.server.timeout, interrupted
+                )
+            else:
+                request = urllib.request.Request(
+                    url, data=body, method=self.command, headers=headers
+                )
+                try:
+                    response_context = self.server.opener.open(request, timeout=self.server.timeout)
+                except urllib.error.HTTPError as error:
+                    response_context = error  # Preserve native status, auth and errors.
+            with response_context as response:
+                status = response.status
                 kind = response.headers.get("Content-Type", "application/json")
                 if "text/event-stream" in kind:
                     response_started = True
@@ -104,13 +116,20 @@ class Handler(BaseHTTPRequestHandler):
                                 pass
                     if not stream_done and stream_error is None:
                         stream_error = "interrupted"
-                    recorder.finish(
+                    event = recorder.finish(
                         observation,
                         result=metrics,
                         status=status,
                         after=recorder.sample(self.server.telemetry, "after"),
                         error=stream_error if status < 400 else "http_error",
                     )
+                    observation = None
+                    if event and status < 400 and streaming:
+                        # SSE comments are ignored by standard clients.
+                        self.wfile.write(
+                            b"\n: edge_receipt " + json.dumps(event).encode() + b"\n\n"
+                        )
+                        self.wfile.flush()
                     return
                 raw = response.read()
                 result = None
@@ -167,7 +186,9 @@ class Handler(BaseHTTPRequestHandler):
         except (OSError, ValueError, EdgeError, http.client.HTTPException) as error:
             if inference:
                 recorder.finish(
-                    observation, error=error, after=recorder.sample(self.server.telemetry, "after")
+                    observation,
+                    error="interrupted" if interrupted.is_set() else error,
+                    after=recorder.sample(self.server.telemetry, "after"),
                 )
             if response_started:
                 return

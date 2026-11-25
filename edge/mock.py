@@ -117,7 +117,28 @@ class Handler(BaseHTTPRequestHandler):
                     "predicted_ms": 600,
                     "predicted_per_second": 20,
                 }
-            self.send(200, data)
+            if body.get("stream") is True:
+                self.send_stream(data)
+            else:
+                self.send(200, data)
+
+    def send_stream(self, data):
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.end_headers()
+        answer = data["choices"][0]["message"]["content"]
+        try:
+            for index in range(0, len(answer), 12):
+                chunk = {
+                    "choices": [{"delta": {"content": answer[index : index + 12]}}],
+                    "simulated": True,
+                }
+                self.wfile.write(b"data: " + json.dumps(chunk).encode() + b"\n\n")
+                self.wfile.flush()
+            final = {key: value for key, value in data.items() if key != "choices"}
+            self.wfile.write(b"data: " + json.dumps(final).encode() + b"\n\ndata: [DONE]\n\n")
+        except (BrokenPipeError, ConnectionResetError):
+            pass
 
 
 def build_server(key, mode="healthy", port=0, host="127.0.0.1", delay=2):
