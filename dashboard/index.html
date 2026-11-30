@@ -68,6 +68,15 @@
             <small>Compare CPU thread settings</small>
           </span>
         </a>
+        <a class="nav-item" href="#cluster" data-hash="cluster">
+          <span class="nav-icon blue-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="4" width="7" height="16" rx="1.5"/><rect x="14" y="4" width="7" height="16" rx="1.5"/></svg>
+          </span>
+          <span class="nav-label">
+            <strong>Cluster</strong>
+            <small>Dynamic device selection</small>
+          </span>
+        </a>
       </nav>
     </div>
 
@@ -288,6 +297,78 @@
         <p id="catalogue-status" class="muted" role="status">Loading model profiles…</p>
         <div class="model-list" id="model-profiles"></div>
       </section>
+
+      <!-- Screen: Cluster Command Center -->
+      <section id="cluster" class="screen subpage" hidden aria-label="Cluster Command Center">
+        <div class="metrics-grid grid-server" aria-label="Cluster Summary">
+          <article class="metric-card">
+            <span>Available Devices</span>
+            <strong id="cluster-available-count" class="metric-val">0</strong>
+          </article>
+          <article class="metric-card">
+            <span>Selected Devices</span>
+            <strong id="cluster-selected-count" class="metric-val">0</strong>
+          </article>
+          <article class="metric-card">
+            <span>Active Workers</span>
+            <strong id="cluster-workers-count" class="metric-val">0</strong>
+          </article>
+          <article class="metric-card">
+            <span>Cluster Mode</span>
+            <strong id="cluster-mode" class="metric-val">NONE</strong>
+          </article>
+        </div>
+
+        <div class="panel">
+          <div class="cluster-toolbar">
+            <div class="cluster-btn-group">
+              <button type="button" id="cluster-refresh" class="primary-btn">Refresh Devices</button>
+              <button type="button" id="cluster-select-all" class="secondary-btn">Select All</button>
+              <button type="button" id="cluster-deselect-all" class="secondary-btn">Deselect All</button>
+              <button type="button" id="cluster-select-none" class="secondary-btn">Select None</button>
+              <button type="button" id="cluster-auto-select" class="secondary-btn">Auto-Select</button>
+            </div>
+            <div class="cluster-btn-group">
+              <button type="button" id="cluster-add-mock" class="secondary-btn">+ Add Mock Phone</button>
+            </div>
+          </div>
+          <p id="cluster-status-msg" class="muted" aria-live="polite">Discovering connected devices…</p>
+          <div id="cluster-device-list" class="cluster-device-list" role="list"></div>
+        </div>
+
+        <div class="panel">
+          <div class="cluster-toolbar">
+            <div class="cluster-btn-group">
+              <label for="cluster-model">Model</label>
+              <select id="cluster-model">
+                <option value="qwen3-1.7b">qwen3-1.7b (Q4_K_M)</option>
+                <option value="qwen2.5-3b">qwen2.5-3b (Q4_K_M)</option>
+                <option value="qwen3-4b">qwen3-4b (Q4_K_M)</option>
+              </select>
+              <label for="cluster-context">Context</label>
+              <select id="cluster-context">
+                <option value="512">512</option>
+                <option value="1024" selected>1024</option>
+                <option value="2048">2048</option>
+              </select>
+              <input type="text" id="cluster-model-path" class="cluster-path-input" placeholder="Optional local GGUF path" aria-label="Optional local GGUF model path">
+            </div>
+            <div class="cluster-btn-group">
+              <button type="button" id="cluster-form-btn" class="primary-btn">Form / Reconfigure Cluster</button>
+              <button type="button" id="cluster-recalc-btn" class="secondary-btn">Recalculate Plan</button>
+              <button type="button" id="cluster-rebalance-btn" class="secondary-btn">Rebalance</button>
+              <button type="button" id="cluster-open-chat" class="primary-btn" hidden>Open Localhost Chat</button>
+            </div>
+          </div>
+          <div id="cluster-bootstrap-box" class="cluster-bootstrap-box" hidden></div>
+          <div id="cluster-plan" class="cluster-plan"></div>
+        </div>
+
+        <div class="panel">
+          <h2 class="group-title">Active Workers</h2>
+          <div id="cluster-workers-list" class="cluster-workers-list"></div>
+        </div>
+      </section>
     </main>
   </div>
 </div>
@@ -316,6 +397,10 @@
       <button class="cmd-item" type="button" data-cmd="goto-models">
         <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>
         <span>View Models Catalog</span>
+      </button>
+      <button class="cmd-item" type="button" data-cmd="goto-cluster">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="7" height="16" rx="1.5"/><rect x="14" y="4" width="7" height="16" rx="1.5"/></svg>
+        <span>Go to Cluster Command Center</span>
       </button>
       <button class="cmd-item" type="button" data-cmd="toggle-theme">
         <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="5"/><path d="M12 1v2M12 21v2"/></svg>

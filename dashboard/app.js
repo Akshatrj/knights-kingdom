@@ -93,6 +93,10 @@ function updateRoute() {
     else if (activeScreen.id === 'flight-recorder') breadcrumbCurrent.textContent = 'Flight Recorder';
     else if (activeScreen.id === 'auto-tune') breadcrumbCurrent.textContent = 'Auto-Tune';
     else if (activeScreen.id === 'models') breadcrumbCurrent.textContent = 'Models Catalog';
+    else if (activeScreen.id === 'cluster') {
+      breadcrumbCurrent.textContent = 'Cluster Command Center';
+      if (typeof refreshCluster === 'function') refreshCluster();
+    }
   }
 
   closeSidebar();
@@ -1106,6 +1110,8 @@ commands.forEach(btn => {
       location.hash = '#auto-tune';
     } else if (cmd === 'goto-models') {
       location.hash = '#models';
+    } else if (cmd === 'goto-cluster') {
+      location.hash = '#cluster';
     } else if (cmd === 'toggle-theme') {
       const nextTheme = currentThemePreference === 'light' ? 'system' : (currentThemePreference === 'system' ? 'dark' : 'light');
       applyTheme(nextTheme);
@@ -1133,3 +1139,274 @@ if (infoDialog) {
 
 /* ─── Initialize the recent-chat list ─── */
 renderSessionsList();
+
+/* ─── Cluster Command Center ─── */
+async function clusterApi(path, method = 'GET', payload = null) {
+  const opts = { method, headers: {} };
+  if (payload !== null) {
+    opts.headers['Content-Type'] = 'application/json';
+    opts.body = JSON.stringify(payload);
+  }
+  const res = await fetch(path, opts);
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Cluster request failed');
+  return data;
+}
+
+function renderCluster(snap) {
+  if (!el('cluster-available-count')) return;
+  el('cluster-available-count').textContent = String(snap.counts.available);
+  el('cluster-selected-count').textContent = String(snap.counts.selected);
+  el('cluster-workers-count').textContent = String(snap.counts.active_workers);
+  el('cluster-mode').textContent = snap.simulated ? `${snap.mode} (SIMULATED)` : snap.mode;
+
+  const statusMsg = el('cluster-status-msg');
+  if (statusMsg) {
+    statusMsg.textContent = snap.last_event || `Discovered ${snap.counts.available} device(s).`;
+  }
+
+  const selectedSet = new Set(snap.selected_ids || []);
+  const excludedSet = new Set(snap.excluded_ids || []);
+  const provisions = snap.provisions || {};
+  const list = el('cluster-device-list');
+  list.replaceChildren();
+
+  if (!snap.available_devices.length) {
+    const empty = document.createElement('p');
+    empty.className = 'muted';
+    empty.textContent = 'No Android devices discovered. Connect phones via ADB or add mock phones to test.';
+    list.appendChild(empty);
+  } else {
+    for (const dev of snap.available_devices) {
+      const compat = (snap.compatibility && snap.compatibility[dev.device_id]) || { eligible: false, reasons: [] };
+      const isSelected = selectedSet.has(dev.device_id);
+      const isExcluded = excludedSet.has(dev.device_id);
+
+      const card = document.createElement('div');
+      card.className = 'cluster-device-card';
+      card.setAttribute('role', 'listitem');
+
+      const header = document.createElement('div');
+      header.className = 'cluster-device-header';
+
+      const labelWrap = document.createElement('label');
+      labelWrap.className = 'cluster-checkbox-label';
+      const cb = document.createElement('input');
+      cb.type = 'checkbox';
+      cb.checked = isSelected;
+      cb.disabled = isExcluded;
+      cb.addEventListener('change', () => {
+        clusterApi('/api/cluster/select', 'POST', {
+          action: cb.checked ? 'select' : 'deselect',
+          device_id: dev.device_id,
+        }).then(renderCluster).catch(err => { statusMsg.textContent = err.message; });
+      });
+
+      const title = document.createElement('strong');
+      title.textContent = `${dev.label} (${dev.device_id})`;
+      labelWrap.append(cb, title);
+
+      const badges = document.createElement('div');
+      badges.className = 'cluster-badges';
+      const statusBadge = document.createElement('span');
+      statusBadge.className = `mode-badge ${compat.eligible ? 'real' : 'sim'}`;
+      statusBadge.textContent = isExcluded ? 'EXCLUDED' : (compat.eligible ? 'COMPATIBLE' : 'INELIGIBLE');
+      const sourceBadge = document.createElement('span');
+      sourceBadge.className = 'mode-badge';
+      sourceBadge.textContent = dev.simulated ? 'SIMULATED' : dev.transport.toUpperCase();
+      badges.append(sourceBadge, statusBadge);
+
+      const exBtn = document.createElement('button');
+      exBtn.type = 'button';
+      exBtn.className = 'secondary-btn';
+      exBtn.textContent = isExcluded ? 'Include' : 'Exclude';
+      exBtn.addEventListener('click', () => {
+        clusterApi('/api/cluster/select', 'POST', {
+          action: isExcluded ? 'include' : 'exclude',
+          device_id: dev.device_id,
+        }).then(renderCluster).catch(err => { statusMsg.textContent = err.message; });
+      });
+      badges.appendChild(exBtn);
+
+      header.append(labelWrap, badges);
+
+      const details = document.createElement('div');
+      details.className = 'cluster-device-details muted';
+      const ramText = dev.available_ram_mb != null ? `${dev.available_ram_mb}/${dev.total_ram_mb ?? '?'} MiB RAM` : 'RAM unknown';
+      const cpuText = dev.cpu_cores != null ? `${dev.cpu_cores} cores (score ${dev.cpu_score ?? '?'})` : 'CPU unknown';
+      const bwText = dev.bandwidth_mbps != null ? `${dev.bandwidth_mbps} Mbps` : 'BW unknown';
+      details.textContent = `${dev.architecture} · ${dev.status} · ${ramText} · ${cpuText} · ${bwText}`;
+
+      const prov = provisions[dev.device_id];
+      if (prov) {
+        const provBadge = document.createElement('span');
+        provBadge.className = `mode-badge ${prov.stage === 'READY' ? 'real' : (prov.stage === 'FAILED' ? 'sim' : '')}`;
+        provBadge.textContent = prov.stage;
+        badges.appendChild(provBadge);
+      }
+
+      card.append(header, details);
+      if (prov) {
+        const provLine = document.createElement('div');
+        provLine.className = prov.stage === 'FAILED' ? 'cluster-compat-warn' : 'muted';
+        const ep = prov.base_url ? ` · ${prov.base_url}` : '';
+        provLine.textContent = `${prov.message || prov.stage}${ep}`;
+        card.appendChild(provLine);
+      }
+      if (!compat.eligible && compat.reasons.length) {
+        const warn = document.createElement('div');
+        warn.className = 'cluster-compat-warn';
+        warn.textContent = compat.reasons.join(' ');
+        card.appendChild(warn);
+      }
+      list.appendChild(card);
+    }
+  }
+
+  const bsBox = el('cluster-bootstrap-box');
+  if (bsBox) {
+    const awaiting = Object.values(provisions).filter(p => p.stage === 'AWAITING_BOOTSTRAP' && p.bootstrap_command);
+    bsBox.replaceChildren();
+    bsBox.hidden = awaiting.length === 0;
+    for (const p of awaiting) {
+      const row = document.createElement('div');
+      row.className = 'cluster-bootstrap-row';
+      const label = document.createElement('span');
+      label.textContent = `${p.serial}: Run in Termux on the phone: `;
+      const code = document.createElement('code');
+      code.textContent = p.bootstrap_command;
+      const copyBtn = document.createElement('button');
+      copyBtn.type = 'button';
+      copyBtn.className = 'secondary-btn';
+      copyBtn.textContent = 'Copy';
+      copyBtn.addEventListener('click', () => {
+        if (navigator.clipboard) navigator.clipboard.writeText(p.bootstrap_command);
+        copyBtn.textContent = 'Copied';
+      });
+      row.append(label, code, copyBtn);
+      bsBox.appendChild(row);
+    }
+  }
+
+  const openChatBtn = el('cluster-open-chat');
+  if (openChatBtn) {
+    openChatBtn.hidden = !snap.ready_for_chat;
+    if (snap.chat_base_url) {
+      openChatBtn.title = `Ready at ${snap.chat_base_url}`;
+    }
+  }
+
+  const planEl = el('cluster-plan');
+  planEl.replaceChildren();
+  if (snap.plan) {
+    const p = snap.plan;
+    const summary = document.createElement('p');
+    const m = p.metrics;
+    summary.textContent = m && m.worker_count
+      ? `Plan (${p.model_name}, ctx ${p.context}): ${m.worker_count} worker(s) · ${m.model_capacity_mb} MiB capacity (${m.fits_model ? 'fits' : 'insufficient'}) · Prefill ${m.prefill_tps} tok/s · Decode ${m.decode_tps} tok/s · Latency ${m.single_stream_latency_s}s · Aggregate ${m.aggregate_throughput_tps} tok/s`
+      : `Plan (${p.model_name}, ctx ${p.context}): no eligible workers scheduled.`;
+    planEl.appendChild(summary);
+    for (const rec of p.recommendations || []) {
+      const note = document.createElement('p');
+      note.className = 'muted';
+      note.textContent = `• ${rec}`;
+      planEl.appendChild(note);
+    }
+  }
+
+  const workersEl = el('cluster-workers-list');
+  workersEl.replaceChildren();
+  if (!snap.active_workers.length) {
+    const none = document.createElement('p');
+    none.className = 'muted';
+    none.textContent = 'No active workers. Select devices above and click "Form / Reconfigure Cluster".';
+    workersEl.appendChild(none);
+  } else {
+    for (const w of snap.active_workers) {
+      const row = document.createElement('div');
+      row.className = 'cluster-worker-row';
+      const info = document.createElement('span');
+      const ep = w.base_url ? ` · ${w.base_url}` : '';
+      info.textContent = `${w.label} (${w.device_id}) — ${w.status} · ${(w.partition_ratio * 100).toFixed(1)}% · ${w.allocated_ram_mb} MiB${ep}`;
+      const actions = document.createElement('div');
+      actions.className = 'cluster-btn-group';
+      for (const [act, label] of [['stop', 'Stop'], ['restart', 'Restart'], ['remove', 'Remove']]) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'secondary-btn';
+        b.textContent = label;
+        b.addEventListener('click', () => {
+          clusterApi('/api/cluster/worker', 'POST', { action: act, device_id: w.device_id })
+            .then(renderCluster)
+            .catch(err => { statusMsg.textContent = err.message; });
+        });
+        actions.appendChild(b);
+      }
+      row.append(info, actions);
+      workersEl.appendChild(row);
+    }
+  }
+}
+
+async function refreshCluster() {
+  try {
+    const snap = await clusterApi('/api/cluster');
+    renderCluster(snap);
+  } catch (err) {
+    const msg = el('cluster-status-msg');
+    if (msg) msg.textContent = err.message;
+  }
+}
+
+function bindClusterControls() {
+  const bind = (id, fn) => { const b = el(id); if (b) b.addEventListener('click', fn); };
+  const handle = (promise) => promise.then(renderCluster).catch(err => {
+    const msg = el('cluster-status-msg');
+    if (msg) msg.textContent = err.message;
+  });
+  bind('cluster-refresh', () => handle(clusterApi('/api/cluster/refresh', 'POST', {})));
+  bind('cluster-select-all', () => handle(clusterApi('/api/cluster/select', 'POST', { action: 'all' })));
+  bind('cluster-deselect-all', () => handle(clusterApi('/api/cluster/select', 'POST', { action: 'deselect_all' })));
+  bind('cluster-select-none', () => handle(clusterApi('/api/cluster/select', 'POST', { action: 'none' })));
+  bind('cluster-auto-select', () => handle(clusterApi('/api/cluster/select', 'POST', {
+    action: 'auto',
+    model: el('cluster-model')?.value,
+    context: Number(el('cluster-context')?.value || 1024),
+  })));
+  bind('cluster-add-mock', () => handle(clusterApi('/api/cluster/mock', 'POST', { action: 'add', count: 1 })));
+  bind('cluster-form-btn', () => handle(clusterApi('/api/cluster/form', 'POST', {
+    model: el('cluster-model')?.value,
+    model_path: el('cluster-model-path')?.value?.trim() || null,
+    context: Number(el('cluster-context')?.value || 1024),
+  })));
+  bind('cluster-open-chat', () => { location.hash = '#home'; });
+  bind('cluster-recalc-btn', () => handle(clusterApi('/api/cluster/worker', 'POST', { action: 'recalculate' })));
+  bind('cluster-rebalance-btn', () => handle(clusterApi('/api/cluster/worker', 'POST', { action: 'rebalance' })));
+}
+bindClusterControls();
+
+const IN_PROGRESS_STAGES = new Set([
+  'PENDING', 'VERIFYING_LOCAL', 'PACKAGING', 'PUSHING_ARCHIVE',
+  'PUSHING_MODEL', 'STARTING_WORKER', 'FORWARDING_PORT',
+  'AWAITING_BOOTSTRAP', 'HEALTH_CHECKING',
+]);
+let clusterFastPoll = null;
+function syncClusterPolling(snap) {
+  const active = Object.values(snap?.provisions || {}).some(p => IN_PROGRESS_STAGES.has(p.stage));
+  if (active && !clusterFastPoll) {
+    clusterFastPoll = setInterval(() => {
+      if (location.hash === '#cluster') refreshCluster();
+    }, 1500);
+  } else if (!active && clusterFastPoll) {
+    clearInterval(clusterFastPoll);
+    clusterFastPoll = null;
+  }
+}
+const _origRenderCluster = renderCluster;
+renderCluster = function (snap) {
+  _origRenderCluster(snap);
+  syncClusterPolling(snap);
+};
+setInterval(() => {
+  if (location.hash === '#cluster' && !clusterFastPoll) refreshCluster();
+}, 4000);

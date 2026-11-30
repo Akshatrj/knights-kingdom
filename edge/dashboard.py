@@ -9,7 +9,9 @@ from urllib.parse import parse_qs, urlsplit
 from . import autotune, recorder
 from .benchmark import telemetry
 from .client import Client
+from .cluster import ClusterManager
 from .config import ROOT, Config, EdgeError
+from .discovery import DeviceInfo
 from .models import manifest
 
 
@@ -173,13 +175,151 @@ class Handler(BaseHTTPRequestHandler):
             output["dashboard_uptime_s"] = time.monotonic() - self.server.started
             output["server_uptime_s"] = None  # Never substitute dashboard uptime for server uptime.
             self.send(200, output)
+        elif self.path == "/api/cluster":
+            self.server.cluster.refresh()
+            self.send(200, self.server.cluster.snapshot())
         else:
             self.send(404, {"error": "Not found"})
+
+    def _read_json_body(self):
+        size = int(self.headers.get("Content-Length", "0"))
+        if not 0 <= size < 32768:
+            raise ValueError
+        if size == 0:
+            return {}
+        data = json.loads(self.rfile.read(size))
+        if not isinstance(data, dict):
+            raise ValueError
+        return data
+
+    def _handle_cluster_post(self):
+        try:
+            body = self._read_json_body()
+        except (ValueError, TypeError):
+            self.send(400, {"error": "Invalid JSON request body"})
+            return
+        cluster = self.server.cluster
+        try:
+            if self.path == "/api/cluster/refresh":
+                cluster.refresh()
+                self.send(200, cluster.snapshot())
+            elif self.path == "/api/cluster/select":
+                action = body.get("action")
+                device_id = body.get("device_id")
+                if action == "all":
+                    cluster.select_all()
+                elif action in ("none", "deselect_all"):
+                    cluster.deselect_all()
+                elif action == "auto":
+                    cluster.auto_select(body.get("model"), body.get("context"))
+                elif action == "set":
+                    ids = body.get("device_ids")
+                    if not isinstance(ids, list):
+                        raise EdgeError("device_ids must be a list")
+                    cluster.set_selection(ids)
+                elif action == "select" and isinstance(device_id, str):
+                    cluster.select(device_id)
+                elif action == "deselect" and isinstance(device_id, str):
+                    cluster.deselect(device_id)
+                elif action == "exclude" and isinstance(device_id, str):
+                    cluster.exclude(device_id)
+                elif action == "include" and isinstance(device_id, str):
+                    cluster.include(device_id)
+                else:
+                    self.send(400, {"error": "Unsupported selection action"})
+                    return
+                cluster.recalculate_plan()
+                self.send(200, cluster.snapshot())
+            elif self.path == "/api/cluster/form":
+                selected = cluster.selected_devices()
+                has_real = any(not d.simulated for d in selected)
+                async_default = has_real
+                async_prov = bool(body.get("async", async_default))
+                ctx = body.get("context_size", body.get("context"))
+                snap = cluster.form_cluster(
+                    model_name=body.get("model"),
+                    model_id=body.get("model_id"),
+                    model_path=body.get("model_path"),
+                    context=int(ctx) if ctx is not None else None,
+                    stop_inference=bool(body.get("stop_inference", False)),
+                    async_provision=async_prov,
+                )
+                self.send(202 if async_prov and has_real else 200, snap)
+            elif self.path == "/api/cluster/worker":
+                action = body.get("action")
+                device_id = body.get("device_id", "")
+                stop_inf = bool(body.get("stop_inference", False))
+                if action == "add":
+                    snap = cluster.add_worker(device_id, stop_inference=stop_inf)
+                elif action == "remove":
+                    snap = cluster.remove_worker(device_id, stop_inference=stop_inf)
+                elif action == "stop":
+                    snap = cluster.stop_worker(device_id)
+                elif action == "restart":
+                    snap = cluster.restart_worker(device_id)
+                elif action == "recalculate":
+                    snap = cluster.recalculate_plan()
+                elif action == "rebalance":
+                    snap = cluster.rebalance(stop_inference=stop_inf)
+                else:
+                    self.send(400, {"error": "Unsupported worker action"})
+                    return
+                self.send(200, snap)
+            elif self.path == "/api/cluster/mock":
+                action = body.get("action", "add")
+                if action == "add":
+                    count = int(body.get("count", 1))
+                    if not 1 <= count <= 32:
+                        raise EdgeError("Batch mock add count must be 1..32")
+                    existing = len(cluster.available_devices())
+                    for offset in range(1, count + 1):
+                        idx = existing + offset
+                        did = (
+                            body.get("device_id")
+                            if count == 1 and body.get("device_id")
+                            else f"mock-phone-{idx}"
+                        )
+                        label = (
+                            body.get("label")
+                            if count == 1 and body.get("label")
+                            else f"Mock Phone {idx}"
+                        )
+                        default_avail = 2800 + (idx % 3) * 400
+                        cluster.mock_backend.upsert(
+                            DeviceInfo(
+                                device_id=did,
+                                label=label,
+                                transport="mock",
+                                authorized=bool(body.get("authorized", True)),
+                                status=str(body.get("status", "online")),
+                                architecture=str(body.get("architecture", "arm64-v8a")),
+                                total_ram_mb=int(body.get("total_ram_mb", 6144)),
+                                available_ram_mb=int(body.get("available_ram_mb", default_avail)),
+                                cpu_cores=int(body.get("cpu_cores", 8)),
+                                cpu_score=float(body.get("cpu_score", 60.0 + (idx % 4) * 12.0)),
+                                bandwidth_mbps=float(body.get("bandwidth_mbps", 320.0)),
+                                simulated=True,
+                            )
+                        )
+                elif action == "remove":
+                    cluster.mock_backend.remove(str(body.get("device_id", "")))
+                elif action == "disconnect":
+                    cluster.mock_backend.set_status(str(body.get("device_id", "")), "disconnected")
+                else:
+                    self.send(400, {"error": "Unsupported mock action"})
+                    return
+                cluster.refresh()
+                self.send(200, cluster.snapshot())
+        except (EdgeError, ValueError, TypeError) as err:
+            self.send(400, {"error": str(err)})
 
     def do_POST(self):
         # Require browser Origin; no CORS, no credentials sent to a browser.
         if not self.local_request() or not self.headers.get("Origin"):
             self.send(403, {"error": "Same-origin browser request required"})
+            return
+        if self.path.startswith("/api/cluster/"):
+            self._handle_cluster_post()
             return
         if self.path != "/api/chat":
             self.send(404, {"error": "Not found"})
@@ -276,6 +416,7 @@ def build_server(config, port=8090):
     )
     server.state_lock = threading.Lock()
     server.inference_lock = threading.Lock()
+    server.cluster = ClusterManager()
     return server
 
 
