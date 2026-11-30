@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
-import shutil
 import subprocess
 import time
 from dataclasses import asdict, dataclass, field
 from typing import Protocol
+
+from .adb_util import resolve_adb_binary
 
 
 @dataclass
@@ -54,7 +55,7 @@ class AdbDiscoveryBackend:
     """Discovers every authorized/visible Android device via `adb devices -l`."""
 
     def __init__(self, adb_bin: str | None = None, timeout: float = 2.5):
-        self.adb_bin = adb_bin or shutil.which("adb")
+        self.adb_bin = adb_bin or resolve_adb_binary()
         self.timeout = timeout
 
     def _run(self, args: list[str]) -> str | None:

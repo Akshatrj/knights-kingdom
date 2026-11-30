@@ -2,9 +2,14 @@
 
 from __future__ import annotations
 
+import json
+import os
 from dataclasses import asdict, dataclass, field
+from pathlib import Path
 
+from .config import EdgeError, atomic_json, private_dir
 from .discovery import DeviceInfo
+from .models import model_info
 
 
 SUPPORTED_ARCHES = {"arm64-v8a", "aarch64"}
@@ -108,7 +113,190 @@ def check_compatibility(
     return (len(reasons) == 0, reasons)
 
 
+def estimate_gguf_ram_mb(file_size_bytes: int, context: int = 1024) -> int:
+    """Dynamically estimate cluster RAM needed for an arbitrary GGUF file + KV cache."""
+    size_mb = max(1, int(file_size_bytes) // (1024 * 1024))
+    kv_overhead_mb = max(256, int(context * 0.5))
+    return int(size_mb * 1.25) + kv_overhead_mb
+
+
+def scan_local_gguf_models(
+    extra_dirs: list[Path] | None = None,
+    max_depth: int = 3,
+) -> list[dict]:
+    """Scan ~/Models and JUNKYARD_MODEL_DIRS (depth <= 3) for local *.gguf files."""
+    roots: list[Path] = [Path.home() / "Models"]
+    env_dirs = os.environ.get("JUNKYARD_MODEL_DIRS", "")
+    for raw in env_dirs.split(os.pathsep):
+        if raw.strip():
+            roots.append(Path(raw.strip()).expanduser())
+    if extra_dirs:
+        roots.extend(Path(d).expanduser() for d in extra_dirs)
+
+    found: dict[str, dict] = {}
+    for root in roots:
+        if not root.is_dir():
+            continue
+        root_depth = len(root.resolve().parts)
+        for dirpath, dirnames, filenames in os.walk(root):
+            cur = Path(dirpath)
+            if len(cur.resolve().parts) - root_depth >= max_depth:
+                dirnames[:] = []
+            for fname in sorted(filenames):
+                if not fname.lower().endswith(".gguf"):
+                    continue
+                fpath = cur / fname
+                if fpath.is_symlink() or not fpath.is_file():
+                    continue
+                resolved = str(fpath.resolve())
+                if resolved in found:
+                    continue
+                size_bytes = fpath.stat().st_size
+                size_mb = round(size_bytes / (1024 * 1024), 1)
+                found[resolved] = {
+                    "id": f"local:{fpath.stem}",
+                    "name": fname,
+                    "path": resolved,
+                    "size_bytes": size_bytes,
+                    "size_mb": size_mb,
+                    "estimated_ram_mb": estimate_gguf_ram_mb(size_bytes, 1024),
+                }
+    return sorted(found.values(), key=lambda m: (m["name"].lower(), m["path"]))
+
+
+def custom_models_path() -> Path:
+    return Path(
+        os.environ.get(
+            "JUNKYARD_CUSTOM_MODELS_FILE",
+            Path.home() / ".config/junkyard-edge/custom-models.json",
+        )
+    )
+
+
+def load_custom_models() -> list[dict]:
+    path = custom_models_path()
+    try:
+        data = json.loads(path.read_text())
+        if isinstance(data, list):
+            return [row for row in data if isinstance(row, dict) and row.get("path")]
+    except (OSError, ValueError):
+        pass
+    return []
+
+
+def _save_custom_models(entries: list[dict]) -> None:
+    path = custom_models_path()
+    private_dir(path.parent)
+    atomic_json(path, entries)
+
+
+def add_custom_model(raw_path: str, name: str | None = None) -> dict:
+    """Validate, estimate RAM, and persist a user-supplied local GGUF model path."""
+    if not isinstance(raw_path, str) or not raw_path.strip():
+        raise EdgeError("Enter a local .gguf file path.")
+    candidate = Path(raw_path.strip()).expanduser()
+    if candidate.suffix.lower() != ".gguf":
+        raise EdgeError("Model file must end with .gguf.")
+    if not candidate.exists():
+        raise EdgeError(f"Model file not found: {candidate}")
+    if not candidate.is_file():
+        raise EdgeError(f"Path is not a regular file: {candidate}")
+    resolved = str(candidate.resolve())
+    size_bytes = candidate.stat().st_size
+    if size_bytes <= 0:
+        raise EdgeError(f"Model file is empty: {candidate}")
+
+    size_mb = round(size_bytes / (1024 * 1024), 1)
+    display_name = name.strip() if isinstance(name, str) and name.strip() else candidate.name
+    entry = {
+        "id": f"custom:{candidate.stem}",
+        "name": display_name,
+        "path": resolved,
+        "size_bytes": size_bytes,
+        "size_mb": size_mb,
+        "estimated_ram_mb": estimate_gguf_ram_mb(size_bytes, 1024),
+        "source": "custom",
+    }
+
+    entries = [e for e in load_custom_models() if e.get("path") != resolved]
+    entries.append(entry)
+    entries.sort(key=lambda m: (m["name"].lower(), m["path"]))
+    _save_custom_models(entries)
+    return entry
+
+
+def remove_custom_model(path_or_id: str) -> bool:
+    if not isinstance(path_or_id, str) or not path_or_id.strip():
+        return False
+    target = path_or_id.strip()
+    try:
+        resolved = str(Path(target).expanduser().resolve())
+    except OSError:
+        resolved = target
+    entries = load_custom_models()
+    kept = [
+        e for e in entries if e.get("path") not in (target, resolved) and e.get("id") != target
+    ]
+    if len(kept) == len(entries):
+        return False
+    _save_custom_models(kept)
+    return True
+
+
+def merged_local_models() -> list[dict]:
+    """Merge saved custom models and auto-scanned ~/Models entries, deduplicated by path."""
+    by_path: dict[str, dict] = {}
+    for item in scan_local_gguf_models():
+        entry = dict(item)
+        entry.setdefault("source", "scanned")
+        by_path[entry["path"]] = entry
+    for item in load_custom_models():
+        entry = dict(item)
+        entry["source"] = "custom"
+        by_path[entry["path"]] = entry
+    return sorted(by_path.values(), key=lambda m: (m["name"].lower(), m["path"]))
+
+
+def resolve_model_profile(
+    model_name: str | None = None,
+    model_path: str | None = None,
+    context: int = 1024,
+) -> dict:
+    """Resolve a built-in preset or compute a dynamic profile for a custom local GGUF."""
+    if model_path:
+        candidate = Path(model_path).expanduser()
+        if candidate.is_file():
+            size_bytes = candidate.stat().st_size
+            size_mb = max(1, size_bytes // (1024 * 1024))
+            return {
+                "id": model_name or candidate.stem,
+                "filename": candidate.name,
+                "size": size_bytes,
+                "size_mb": size_mb,
+                "min_available_mb": estimate_gguf_ram_mb(size_bytes, context),
+                "estimated_ram_mb": estimate_gguf_ram_mb(size_bytes, context),
+                "custom": True,
+                "path": str(candidate),
+            }
+    try:
+        return model_info(model_name)
+    except Exception:
+        if model_path:
+            name = Path(model_path).name or (model_name or "custom.gguf")
+            return {
+                "id": model_name or name,
+                "filename": name,
+                "size": 0,
+                "min_available_mb": 2560,
+                "custom": True,
+                "path": model_path,
+            }
+        raise
+
+
 def required_cluster_ram_mb(model_profile: dict, context: int = 1024) -> int:
+    if model_profile.get("custom") and model_profile.get("size"):
+        return estimate_gguf_ram_mb(int(model_profile["size"]), context)
     base = int(model_profile.get("min_available_mb", 2560))
     return base + max(0, context - 1024) // 4
 

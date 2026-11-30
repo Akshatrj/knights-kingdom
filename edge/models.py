@@ -51,6 +51,13 @@ def required_ram(info, context=1024):
             raise ValueError
     except ValueError:
         raise EdgeError("EDGE_EXTRA_RAM_MIB must be a nonnegative integer") from None
+    override = os.environ.get("LLM_MIN_RAM_MIB")
+    if override is not None:
+        try:
+            base = max(512, int(override))
+        except ValueError:
+            raise EdgeError("LLM_MIN_RAM_MIB must be a positive integer") from None
+        return base + extra
     return info["min_available_mb"] + max(0, context - 1024) // 4 + extra
 
 
@@ -64,8 +71,8 @@ def require_ram(info, available, context=1024):
         raise EdgeError("This profile requires measured available RAM")
     if available is not None and available < needed:
         raise InsufficientRAM(
-            f"Insufficient available RAM: {available} MiB measured; aim for {needed} MiB. "
-            "Close ordinary apps, rerun preflight and use the 1.7B baseline."
+            f"Insufficient available RAM: {available} MiB measured; need at least {needed} MiB. "
+            "Close ordinary apps, rerun preflight, or choose a smaller model."
         )
 
 

@@ -221,7 +221,7 @@ def test_adb_provisioner_skips_redundant_model_push(tmp_path, monkeypatch):
 
     assert state.stage == ProvisioningStage.READY
     assert not any(
-        "push" in c and model_file.name in " ".join(c) for c in calls
+        "push" in c and str(c[-1]).endswith(model_file.name) for c in calls
     ), "Redundant model push should be skipped when size and SHA256 match"
 
 
@@ -347,3 +347,97 @@ def test_composite_provisioner_mock_and_bootstrap_promotion(monkeypatch):
     snap2 = mgr.snapshot()
     assert snap2["provisions"]["mock-2"]["stage"] == "READY"
     assert sorted(w["device_id"] for w in snap2["active_workers"]) == ["mock-1", "mock-2"]
+
+
+def test_adb_provisioner_bootstrap_stages_sha256_sidecar_for_custom_gguf(tmp_path, monkeypatch):
+    key_file = tmp_path / "api-key"
+    key_file.write_text("a1b2c3d4e5f60718293a4b5c6d7e8f90" * 2 + "\n")
+    key_file.chmod(0o600)
+    monkeypatch.setenv("LLM_KEYFILE", str(key_file))
+
+    custom_gguf = tmp_path / "qwen3.5-0.8b-q4_k_m.gguf"
+    payload = b"GGUF" + b"X" * 2048
+    custom_gguf.write_bytes(payload)
+    sha = hashlib.sha256(payload).hexdigest()
+
+    pushed_files: dict[str, str] = {}
+
+    def fake_run(cmd, **kwargs):
+        if "run-as" in cmd and cmd[-1] == "true":
+            return subprocess.CompletedProcess(cmd, 1, stdout="", stderr="not debuggable")
+        if "push" in cmd:
+            remote_dest = str(cmd[-1])
+            if remote_dest.endswith("bootstrap.sh") or remote_dest.endswith(".sha256"):
+                pushed_files[remote_dest] = Path(cmd[4]).read_text()
+        if "wc" in cmd:
+            return subprocess.CompletedProcess(cmd, 1, stdout="", stderr="")
+        return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    archive = tmp_path / "junkyard-edge-ai.tar.gz"
+    archive.write_bytes(b"tar")
+    monkeypatch.setattr(AdbProvisioner, "_ensure_archive", lambda self: archive)
+    monkeypatch.setattr(PortAllocator, "_is_available", staticmethod(lambda p: True))
+
+    prov = AdbProvisioner(adb_bin="adb", poll_interval=0.01)
+    state = prov.provision_worker(
+        _real_device("CUSTOM01"),
+        {"threads": 4, "context_size": 1024},
+        {"id": "custom:qwen3.5-0.8b-q4_k_m", "path": str(custom_gguf), "sha256": None},
+    )
+
+    assert state.stage == ProvisioningStage.AWAITING_BOOTSTRAP
+    sidecar_key = f"/sdcard/Download/junkyard/{custom_gguf.name}.sha256"
+    assert sidecar_key in pushed_files
+    assert pushed_files[sidecar_key].startswith(sha)
+
+    bs = pushed_files["/sdcard/Download/junkyard/bootstrap.sh"]
+    assert "sha256sum -c -" in bs
+    assert "LLM_MODEL_PATH=" in bs
+    assert "--model-path" in bs
+    assert "llama-server" in bs
+
+
+def test_adb_provisioner_bootstrap_uses_dynamic_ram_gate_for_small_gguf(tmp_path, monkeypatch):
+    import os
+    import re
+
+    key_file = tmp_path / "api-key"
+    key_file.write_text("a1b2c3d4e5f60718293a4b5c6d7e8f90" * 2 + "\n")
+    key_file.chmod(0o600)
+    monkeypatch.setenv("LLM_KEYFILE", str(key_file))
+
+    small_gguf = tmp_path / "Qwen_Qwen3.5-0.8B-Q4_K_M.gguf"
+    small_gguf.write_bytes(b"GGUF")
+    os.truncate(small_gguf, 553 * 1024 * 1024)
+
+    pushed_bs: dict[str, str] = {}
+
+    def fake_run(cmd, **kwargs):
+        if "run-as" in cmd and cmd[-1] == "true":
+            return subprocess.CompletedProcess(cmd, 1, stdout="", stderr="not debuggable")
+        if "push" in cmd and str(cmd[-1]).endswith("bootstrap.sh"):
+            pushed_bs["content"] = Path(cmd[4]).read_text()
+        if "wc" in cmd:
+            return subprocess.CompletedProcess(cmd, 1, stdout="", stderr="")
+        return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    archive = tmp_path / "junkyard-edge-ai.tar.gz"
+    archive.write_bytes(b"tar")
+    monkeypatch.setattr(AdbProvisioner, "_ensure_archive", lambda self: archive)
+    monkeypatch.setattr(PortAllocator, "_is_available", staticmethod(lambda p: True))
+
+    prov = AdbProvisioner(adb_bin="adb", poll_interval=0.01)
+    state = prov.provision_worker(
+        _real_device("SMALL08B"),
+        {"threads": 4, "context_size": 1024},
+        {"id": "custom:Qwen_Qwen3.5-0.8B-Q4_K_M", "path": str(small_gguf), "sha256": None},
+    )
+
+    assert state.stage == ProvisioningStage.AWAITING_BOOTSTRAP
+    bs = pushed_bs["content"]
+    m = re.search(r"export LLM_MIN_RAM_MIB=(\d+)", bs)
+    assert m is not None
+    ram_gate = int(m.group(1))
+    assert 512 <= ram_gate < 1500

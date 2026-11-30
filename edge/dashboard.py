@@ -1,18 +1,25 @@
 import argparse
 import json
+import os
+import subprocess
+import sys
 import threading
 import time
+import webbrowser
 from dataclasses import replace
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 
 from . import autotune, recorder
+from .adb_util import get_resource_root
 from .benchmark import telemetry
 from .client import Client
 from .cluster import ClusterManager
-from .config import ROOT, Config, EdgeError
+from .config import Config, EdgeError
 from .discovery import DeviceInfo
 from .models import manifest
+from .router import InferenceRouter, NoReadyWorkerError, WorkerUnavailableError
+from .scheduler import add_custom_model, merged_local_models, remove_custom_model
 
 
 MAX_HISTORY_TURNS = 3
@@ -97,13 +104,23 @@ class Handler(BaseHTTPRequestHandler):
                 "/logo.png": ("logo.png", "image/png"),
             }[self.path]
             try:
-                asset = (ROOT / "dashboard" / name).read_bytes()
+                asset = (get_resource_root() / "dashboard" / name).read_bytes()
             except FileNotFoundError:
                 self.send(404, {"error": "Not found"})
             else:
                 self.send(200, asset, kind)
         elif self.path == "/api/model-profiles":
             self.send(200, manifest())
+        elif self.path == "/api/models/local":
+            data = manifest()
+            self.send(
+                200,
+                {
+                    "default": data["default"],
+                    "presets": data["models"],
+                    "local_models": merged_local_models(),
+                },
+            )
         elif self.path == "/api/auto-tune":
             try:
                 data = json.loads(autotune.result_path().read_text())
@@ -177,9 +194,42 @@ class Handler(BaseHTTPRequestHandler):
             self.send(200, output)
         elif self.path == "/api/cluster":
             self.server.cluster.refresh()
-            self.send(200, self.server.cluster.snapshot())
+            snap = self.server.cluster.snapshot()
+            snap["active_request_count"] = self.server.router.active_request_count
+            snap["chat_url"] = f"http://127.0.0.1:{self.server.server_port}/?view=chat"
+            self.send(200, snap)
         else:
             self.send(404, {"error": "Not found"})
+
+    def _pick_gguf_path(self):
+        if os.environ.get("JUNKYARD_HEADLESS") == "1":
+            return None
+        picker = getattr(self.server, "pick_gguf_callback", None)
+        if callable(picker):
+            try:
+                return picker()
+            except Exception:
+                return None
+        if sys.platform == "darwin":
+            try:
+                proc = subprocess.run(
+                    [
+                        "osascript",
+                        "-e",
+                        'POSIX path of (choose file of type {"gguf"} '
+                        'with prompt "Select a local GGUF model")',
+                    ],
+                    shell=False,
+                    capture_output=True,
+                    text=True,
+                    timeout=60,
+                    check=False,
+                )
+                if proc.returncode == 0 and proc.stdout.strip():
+                    return proc.stdout.strip()
+            except (OSError, subprocess.SubprocessError):
+                pass
+        return None
 
     def _read_json_body(self):
         size = int(self.headers.get("Content-Length", "0"))
@@ -258,7 +308,12 @@ class Handler(BaseHTTPRequestHandler):
                 elif action == "restart":
                     snap = cluster.restart_worker(device_id)
                 elif action == "recalculate":
-                    snap = cluster.recalculate_plan()
+                    ctx = body.get("context_size", body.get("context"))
+                    snap = cluster.recalculate_plan(
+                        model_name=body.get("model"),
+                        context=int(ctx) if ctx is not None else None,
+                        model_path=body.get("model_path"),
+                    )
                 elif action == "rebalance":
                     snap = cluster.rebalance(stop_inference=stop_inf)
                 else:
@@ -318,6 +373,27 @@ class Handler(BaseHTTPRequestHandler):
         if not self.local_request() or not self.headers.get("Origin"):
             self.send(403, {"error": "Same-origin browser request required"})
             return
+        if self.path == "/api/desktop/open-chat":
+            chat_url = f"http://127.0.0.1:{self.server.server_port}/?view=chat"
+            if os.environ.get("JUNKYARD_HEADLESS") != "1":
+                try:
+                    webbrowser.open(chat_url)
+                except Exception:
+                    pass
+            self.send(200, {"opened": True, "chat_url": chat_url})
+            return
+        if self.path == "/api/desktop/pick-gguf":
+            selected_path = self._pick_gguf_path()
+            self.send(200, {"path": selected_path, "cancelled": selected_path is None})
+            return
+        if self.path == "/api/models/local":
+            try:
+                body = self._read_json_body()
+                entry = add_custom_model(body.get("path", ""), body.get("name"))
+                self.send(200, {"model": entry, "models": merged_local_models()})
+            except (EdgeError, ValueError, TypeError) as err:
+                self.send(400, {"error": str(err)})
+            return
         if self.path.startswith("/api/cluster/"):
             self._handle_cluster_post()
             return
@@ -340,21 +416,78 @@ class Handler(BaseHTTPRequestHandler):
         if type(max_tokens) is not int or not 1 <= max_tokens <= 512:
             self.send(400, {"error": "Max generated tokens must be an integer from 1 to 512"})
             return
+        cluster_snap = self.server.cluster.snapshot()
+        use_cluster_router = bool(
+            cluster_snap.get("active_workers") or cluster_snap.get("provisions")
+        )
+        if use_cluster_router and not self.server.router.get_ready_workers():
+            self.send(503, {"error": "No READY active workers in cluster"})
+            return
+
         if not self.server.inference_lock.acquire(blocking=False):
             self.send(429, {"error": "One request at a time; wait for the current response"})
             return
         try:
-            if body.get("stream") is True:
+            if use_cluster_router:
+                result = self.server.router.chat(
+                    messages,
+                    max_tokens=max_tokens,
+                    temperature=0.7 if body.get("alternate") is True else 0.0,
+                )
+                self.update_stats(result)
+                if body.get("stream") is True:
+                    self._emit_router_stream(result)
+                else:
+                    self.send(200, result)
+            elif body.get("stream") is True:
                 self.stream_chat(messages, max_tokens, body.get("alternate") is True)
             else:
                 result = self.server.client.chat(prompt, max_tokens=max_tokens)
                 self.update_stats(result)
                 self.send(200, result)
+        except (NoReadyWorkerError, WorkerUnavailableError) as error:
+            self.update_stats({"error": str(error)})
+            self.send(503, {"error": str(error)})
         except EdgeError as error:
             self.update_stats({"error": str(error)})
             self.send(502, {"error": str(error)})
         finally:
             self.server.inference_lock.release()
+
+    def _emit_router_stream(self, result):
+        self.send_response(200)
+        self.send_header("Content-Type", "application/x-ndjson")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Connection", "close")
+        self.end_headers()
+
+        def emit(kind, **fields):
+            self.wfile.write(json.dumps({"type": kind, **fields}).encode() + b"\n")
+            self.wfile.flush()
+
+        try:
+            req_id = (result.get("receipt") or {}).get("request_id")
+            emit("start", request_id=req_id)
+            emit("delta", text=result.get("content", ""))
+            emit("final", **result)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+
+    def do_DELETE(self):
+        if not self.local_request() or not self.headers.get("Origin"):
+            self.send(403, {"error": "Same-origin browser request required"})
+            return
+        if self.path != "/api/models/local":
+            self.send(404, {"error": "Not found"})
+            return
+        try:
+            body = self._read_json_body()
+            target = body.get("path") or body.get("id") or ""
+            removed = remove_custom_model(target)
+            self.send(200, {"removed": removed, "models": merged_local_models()})
+        except (EdgeError, ValueError, TypeError) as err:
+            self.send(400, {"error": str(err)})
 
     def update_stats(self, result):
         with self.server.state_lock:
@@ -417,6 +550,7 @@ def build_server(config, port=8090):
     server.state_lock = threading.Lock()
     server.inference_lock = threading.Lock()
     server.cluster = ClusterManager()
+    server.router = InferenceRouter(server.cluster)
     return server
 
 

@@ -69,6 +69,9 @@ const navItems = [...document.querySelectorAll('.tools-nav .nav-item')];
 
 function updateRoute() {
   let hash = location.hash.slice(1);
+  if (!hash && new URLSearchParams(location.search).get('view') === 'chat') {
+    hash = 'home';
+  }
   if (hash === 'prompt-lab') {
     location.hash = '#home';
     return;
@@ -801,12 +804,17 @@ function replyDetails(reply) {
   const summary = document.createElement('summary');
   summary.textContent = 'Details';
   const rows = document.createElement('dl');
-  for (const [label, value] of [
+  const workerLabel = reply.workerSerial
+    ? `${reply.workerSerial}${reply.simulated ? ' (SIMULATED)' : ''}`
+    : null;
+  const detailRows = [
     ['Model', reply.model || 'Unavailable'],
     ['Time', new Date(reply.timestamp).toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'})],
     ['Latency', formatMetric(reply.latency, 's')],
     ['Generation speed', formatMetric(reply.speed, 'tok/s')],
-  ]) {
+  ];
+  if (workerLabel) detailRows.splice(1, 0, ['Worker', workerLabel]);
+  for (const [label, value] of detailRows) {
     const term = document.createElement('dt');
     const description = document.createElement('dd');
     term.textContent = label;
@@ -1011,6 +1019,7 @@ async function handleSendPrompt(promptText, retry = null) {
       } else if (event.type === 'final') {
         reply.simulated = !!event.simulated;
         if (event.model) reply.model = event.model;
+        if (event.worker_serial) reply.workerSerial = event.worker_serial;
         reply.speed = event.timings?.predicted_per_second;
         reply.latency = event.latency_s;
         if (event.receipt) reply.requestId = event.receipt.request_id;
@@ -1249,8 +1258,17 @@ function renderCluster(snap) {
       if (prov) {
         const provLine = document.createElement('div');
         provLine.className = prov.stage === 'FAILED' ? 'cluster-compat-warn' : 'muted';
-        const ep = prov.base_url ? ` · ${prov.base_url}` : '';
-        provLine.textContent = `${prov.message || prov.stage}${ep}`;
+        const msgText = (prov.message || prov.stage).replace(/\s+at\s+https?:\/\/\S+$/i, '');
+        provLine.append(document.createTextNode(msgText));
+        if (prov.base_url && prov.stage !== 'FAILED') {
+          provLine.append(document.createTextNode(' · '));
+          const apiLink = document.createElement('a');
+          apiLink.href = `${prov.base_url}/health`;
+          apiLink.target = '_blank';
+          apiLink.rel = 'noopener noreferrer';
+          apiLink.textContent = `API: ${prov.base_url}/health`;
+          provLine.appendChild(apiLink);
+        }
         card.appendChild(provLine);
       }
       if (!compat.eligible && compat.reasons.length) {
@@ -1288,12 +1306,20 @@ function renderCluster(snap) {
     }
   }
 
+  const lockBadge = el('cluster-lock-badge');
+  if (lockBadge) lockBadge.hidden = !snap.inference_active;
+  window.__clusterInferenceActive = !!snap.inference_active;
+
   const openChatBtn = el('cluster-open-chat');
   if (openChatBtn) {
     openChatBtn.hidden = !snap.ready_for_chat;
     if (snap.chat_base_url) {
       openChatBtn.title = `Ready at ${snap.chat_base_url}`;
     }
+  }
+  const openBrowserBtn = el('cluster-open-browser');
+  if (openBrowserBtn) {
+    openBrowserBtn.hidden = !snap.ready_for_chat;
   }
 
   const planEl = el('cluster-plan');
@@ -1326,8 +1352,20 @@ function renderCluster(snap) {
       const row = document.createElement('div');
       row.className = 'cluster-worker-row';
       const info = document.createElement('span');
-      const ep = w.base_url ? ` · ${w.base_url}` : '';
-      info.textContent = `${w.label} (${w.device_id}) — ${w.status} · ${(w.partition_ratio * 100).toFixed(1)}% · ${w.allocated_ram_mb} MiB${ep}`;
+      info.append(
+        document.createTextNode(
+          `${w.label} (${w.device_id}) — ${w.status} · ${(w.partition_ratio * 100).toFixed(1)}% · ${w.allocated_ram_mb} MiB`
+        )
+      );
+      if (w.base_url) {
+        info.append(document.createTextNode(' · '));
+        const apiLink = document.createElement('a');
+        apiLink.href = `${w.base_url}/health`;
+        apiLink.target = '_blank';
+        apiLink.rel = 'noopener noreferrer';
+        apiLink.textContent = `API: ${w.base_url}/health`;
+        info.appendChild(apiLink);
+      }
       const actions = document.createElement('div');
       actions.className = 'cluster-btn-group';
       for (const [act, label] of [['stop', 'Stop'], ['restart', 'Restart'], ['remove', 'Remove']]) {
@@ -1336,7 +1374,12 @@ function renderCluster(snap) {
         b.className = 'secondary-btn';
         b.textContent = label;
         b.addEventListener('click', () => {
-          clusterApi('/api/cluster/worker', 'POST', { action: act, device_id: w.device_id })
+          let stopInf = false;
+          if (act === 'remove' && window.__clusterInferenceActive) {
+            if (!window.confirm('Inference is currently active. Stop active inference and remove this worker?')) return;
+            stopInf = true;
+          }
+          clusterApi('/api/cluster/worker', 'POST', { action: act, device_id: w.device_id, stop_inference: stopInf })
             .then(renderCluster)
             .catch(err => { statusMsg.textContent = err.message; });
         });
@@ -1358,13 +1401,89 @@ async function refreshCluster() {
   }
 }
 
+function formatGgufSize(sizeMb) {
+  if (sizeMb >= 1024) return `${(sizeMb / 1024).toFixed(2)} GB`;
+  return `${Math.round(sizeMb)} MiB`;
+}
+
+async function refreshClusterModels() {
+  const select = el('cluster-model');
+  if (!select) return;
+  try {
+    const data = await clusterApi('/api/models/local');
+    const prevValue = select.value;
+    select.replaceChildren();
+
+    const presetGroup = document.createElement('optgroup');
+    presetGroup.label = 'Built-in Presets';
+    for (const [id, info] of Object.entries(data.presets || {})) {
+      const opt = document.createElement('option');
+      opt.value = id;
+      opt.textContent = `${id} (${info.quantization || 'Q4_K_M'})`;
+      presetGroup.appendChild(opt);
+    }
+    select.appendChild(presetGroup);
+
+    const locals = data.local_models || [];
+    const savedLocals = locals.filter(m => m.source === 'custom');
+    const scannedLocals = locals.filter(m => m.source !== 'custom');
+
+    const savedGroup = document.createElement('optgroup');
+    savedGroup.label = 'Saved Local Models';
+    if (!savedLocals.length) {
+      const noneSaved = document.createElement('option');
+      noneSaved.value = '';
+      noneSaved.disabled = true;
+      noneSaved.textContent = 'No saved models yet — click + Add Model';
+      savedGroup.appendChild(noneSaved);
+    } else {
+      for (const m of savedLocals) {
+        const opt = document.createElement('option');
+        opt.value = m.id;
+        opt.dataset.path = m.path;
+        opt.textContent = `${m.name} (${formatGgufSize(m.size_mb)}, ~${m.estimated_ram_mb} MiB RAM)`;
+        savedGroup.appendChild(opt);
+      }
+    }
+    select.appendChild(savedGroup);
+
+    const localGroup = document.createElement('optgroup');
+    localGroup.label = 'Auto-Scanned (~/Models)';
+    if (!scannedLocals.length) {
+      const noneOpt = document.createElement('option');
+      noneOpt.value = '';
+      noneOpt.disabled = true;
+      noneOpt.textContent = 'No .gguf files found in ~/Models';
+      localGroup.appendChild(noneOpt);
+    } else {
+      for (const m of scannedLocals) {
+        const opt = document.createElement('option');
+        opt.value = m.id;
+        opt.dataset.path = m.path;
+        opt.textContent = `${m.name} (${formatGgufSize(m.size_mb)}, ~${m.estimated_ram_mb} MiB RAM)`;
+        localGroup.appendChild(opt);
+      }
+    }
+    select.appendChild(localGroup);
+
+    if (prevValue && [...select.options].some(o => o.value === prevValue)) {
+      select.value = prevValue;
+    }
+  } catch {
+    // Keep existing static options if local model scan fails.
+  }
+}
+
 function bindClusterControls() {
   const bind = (id, fn) => { const b = el(id); if (b) b.addEventListener('click', fn); };
   const handle = (promise) => promise.then(renderCluster).catch(err => {
     const msg = el('cluster-status-msg');
     if (msg) msg.textContent = err.message;
   });
-  bind('cluster-refresh', () => handle(clusterApi('/api/cluster/refresh', 'POST', {})));
+  bind('cluster-refresh', () => Promise.all([
+    handle(clusterApi('/api/cluster/refresh', 'POST', {})),
+    refreshClusterModels(),
+  ]));
   bind('cluster-select-all', () => handle(clusterApi('/api/cluster/select', 'POST', { action: 'all' })));
   bind('cluster-deselect-all', () => handle(clusterApi('/api/cluster/select', 'POST', { action: 'deselect_all' })));
   bind('cluster-select-none', () => handle(clusterApi('/api/cluster/select', 'POST', { action: 'none' })));
@@ -1374,16 +1493,130 @@ function bindClusterControls() {
     context: Number(el('cluster-context')?.value || 1024),
   })));
   bind('cluster-add-mock', () => handle(clusterApi('/api/cluster/mock', 'POST', { action: 'add', count: 1 })));
-  bind('cluster-form-btn', () => handle(clusterApi('/api/cluster/form', 'POST', {
+  bind('cluster-form-btn', () => {
+    let stopInf = false;
+    if (window.__clusterInferenceActive) {
+      if (!window.confirm('Inference is currently active. Stop active inference and reconfigure the cluster?')) return;
+      stopInf = true;
+    }
+    return handle(clusterApi('/api/cluster/form', 'POST', {
+      model: el('cluster-model')?.value,
+      model_path: el('cluster-model-path')?.value?.trim() || null,
+      context: Number(el('cluster-context')?.value || 1024),
+      stop_inference: stopInf,
+    }));
+  });
+  bind('cluster-open-chat', () => { location.hash = '#home'; });
+  bind('cluster-open-browser', () => {
+    const chatUrl = `${window.location.origin}/?view=chat`;
+    clusterApi('/api/desktop/open-chat', 'POST', { chat_url: chatUrl }).catch(() => {
+      window.open(chatUrl, '_blank', 'noopener');
+    });
+  });
+  bind('cluster-recalc-btn', () => handle(clusterApi('/api/cluster/worker', 'POST', {
+    action: 'recalculate',
     model: el('cluster-model')?.value,
-    model_path: el('cluster-model-path')?.value?.trim() || null,
+    model_path: el('cluster-model-path')?.value?.trim() || '',
     context: Number(el('cluster-context')?.value || 1024),
   })));
-  bind('cluster-open-chat', () => { location.hash = '#home'; });
-  bind('cluster-recalc-btn', () => handle(clusterApi('/api/cluster/worker', 'POST', { action: 'recalculate' })));
-  bind('cluster-rebalance-btn', () => handle(clusterApi('/api/cluster/worker', 'POST', { action: 'rebalance' })));
+  bind('cluster-browse-gguf', () => {
+    clusterApi('/api/desktop/pick-gguf', 'POST', {}).then(res => {
+      const pathInput = el('cluster-model-path');
+      if (res.path && pathInput) {
+        pathInput.value = res.path;
+        return handle(clusterApi('/api/cluster/worker', 'POST', {
+          action: 'recalculate',
+          model: el('cluster-model')?.value,
+          model_path: res.path,
+          context: Number(el('cluster-context')?.value || 1024),
+        }));
+      }
+      const msg = el('cluster-status-msg');
+      if (msg && !res.cancelled) msg.textContent = 'File picker unavailable in this environment; enter the GGUF path manually.';
+    }).catch(err => {
+      const msg = el('cluster-status-msg');
+      if (msg) msg.textContent = err.message;
+    });
+  });
+  const addPanel = el('cluster-add-model-panel');
+  const addErr = el('cluster-add-model-error');
+  const addInput = el('cluster-add-model-path');
+  bind('cluster-toggle-add-model', () => {
+    if (!addPanel) return;
+    addPanel.hidden = !addPanel.hidden;
+    if (!addPanel.hidden && addInput) addInput.focus();
+  });
+  bind('cluster-add-model-browse', () => {
+    clusterApi('/api/desktop/pick-gguf', 'POST', {}).then(res => {
+      if (res.path && addInput) {
+        addInput.value = res.path;
+        if (addErr) addErr.hidden = true;
+      } else if (addErr && !res.cancelled) {
+        addErr.textContent = 'File picker unavailable; paste the full .gguf path above.';
+        addErr.hidden = false;
+      }
+    }).catch(err => {
+      if (addErr) {
+        addErr.textContent = err.message;
+        addErr.hidden = false;
+      }
+    });
+  });
+  bind('cluster-add-model-submit', async () => {
+    if (!addInput) return;
+    if (addErr) addErr.hidden = true;
+    try {
+      const res = await clusterApi('/api/models/local', 'POST', { path: addInput.value });
+      await refreshClusterModels();
+      const select = el('cluster-model');
+      const pathInput = el('cluster-model-path');
+      if (res.model && select) {
+        select.value = res.model.id;
+      }
+      if (res.model && pathInput) {
+        pathInput.value = res.model.path;
+      }
+      if (addPanel) addPanel.hidden = true;
+      await handle(clusterApi('/api/cluster/worker', 'POST', {
+        action: 'recalculate',
+        model: res.model?.id || select?.value,
+        model_path: res.model?.path || '',
+        context: Number(el('cluster-context')?.value || 1024),
+      }));
+    } catch (err) {
+      if (addErr) {
+        addErr.textContent = err.message;
+        addErr.hidden = false;
+      }
+    }
+  });
+  const modelSelect = el('cluster-model');
+  if (modelSelect) {
+    modelSelect.addEventListener('change', () => {
+      const selectedOpt = modelSelect.selectedOptions[0];
+      const pathInput = el('cluster-model-path');
+      if (pathInput) {
+        pathInput.value = selectedOpt?.dataset?.path || '';
+      }
+      handle(clusterApi('/api/cluster/worker', 'POST', {
+        action: 'recalculate',
+        model: modelSelect.value,
+        model_path: pathInput?.value?.trim() || '',
+        context: Number(el('cluster-context')?.value || 1024),
+      }));
+    });
+  }
+  bind('cluster-rebalance-btn', () => {
+    let stopInf = false;
+    if (window.__clusterInferenceActive) {
+      if (!window.confirm('Inference is currently active. Stop active inference and rebalance the cluster?')) return;
+      stopInf = true;
+    }
+    return handle(clusterApi('/api/cluster/worker', 'POST', { action: 'rebalance', stop_inference: stopInf }));
+  });
 }
 bindClusterControls();
+refreshClusterModels();
 
 const IN_PROGRESS_STAGES = new Set([
   'PENDING', 'VERIFYING_LOCAL', 'PACKAGING', 'PUSHING_ARCHIVE',

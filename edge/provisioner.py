@@ -5,7 +5,6 @@ from __future__ import annotations
 import hashlib
 import re
 import shlex
-import shutil
 import socket
 import subprocess
 import tempfile
@@ -19,9 +18,11 @@ from typing import Protocol
 
 from tools import package_phone
 
+from .adb_util import resolve_adb_binary
 from .client import Client
 from .config import ROOT, Config, EdgeError, key_path, read_key
 from .discovery import DeviceInfo
+from .scheduler import resolve_model_profile
 
 
 SERIAL_RE = re.compile(r"^[A-Za-z0-9._:-]+$")
@@ -172,7 +173,7 @@ class AdbProvisioner:
         health_timeout: float = 30.0,
         poll_interval: float = 0.5,
     ):
-        self.adb_bin = adb_bin or shutil.which("adb") or "adb"
+        self.adb_bin = adb_bin or resolve_adb_binary() or "adb"
         self.port_allocator = port_allocator or PortAllocator()
         self.health_probe = health_probe or _default_health_probe
         self.cmd_timeout = cmd_timeout
@@ -299,30 +300,60 @@ class AdbProvisioner:
         model_name: str,
         threads: int,
         context_size: int,
+        model_sha: str,
+        model_id: str | None = None,
+        min_ram_mib: int = 2560,
     ) -> str:
         fallback_threads = 2 if threads > 2 else threads
+        is_preset = model_id in {"qwen3-1.7b", "qwen2.5-3b", "qwen3-4b"}
         return "\n".join(
             [
                 "#!/usr/bin/env bash",
                 "set -euo pipefail",
                 f"STAGE={shlex.quote(stage_dir)}",
+                f"MODEL_NAME={shlex.quote(model_name)}",
                 'APP_DIR="$HOME/junkyard-edge-ai"',
                 'KEY_DIR="$HOME/.config/junkyard-edge"',
                 'MODEL_DIR="$HOME/models"',
+                "if ! command -v llama-server >/dev/null 2>&1; then",
+                '  echo "error: llama-server not found; run: bash scripts/install-termux.sh" >&2',
+                "  exit 1",
+                "fi",
+                'if [ ! -s "$STAGE/$MODEL_NAME" ]; then',
+                '  echo "error: Staged model missing or empty at $STAGE/$MODEL_NAME" >&2',
+                "  exit 1",
+                "fi",
+                'if [ ! -s "$STAGE/$MODEL_NAME.sha256" ]; then',
+                '  echo "error: Staged checksum sidecar missing at $STAGE/$MODEL_NAME.sha256" >&2',
+                "  exit 1",
+                "fi",
+                'if command -v sha256sum >/dev/null 2>&1; then',
+                f'  echo "{model_sha}  $STAGE/$MODEL_NAME" | sha256sum -c -',
+                "fi",
                 'mkdir -p "$APP_DIR" "$KEY_DIR" "$MODEL_DIR"',
                 'chmod 700 "$KEY_DIR"',
                 'tar -xzf "$STAGE/junkyard-edge-ai.tar.gz" -C "$APP_DIR"',
                 'cp "$STAGE/api-key" "$KEY_DIR/api-key"',
                 'chmod 600 "$KEY_DIR/api-key"',
-                f'ln -sf "$STAGE/{model_name}" "$MODEL_DIR/{model_name}"',
+                'ln -sf "$STAGE/$MODEL_NAME" "$MODEL_DIR/$MODEL_NAME"',
+                'cp "$STAGE/$MODEL_NAME.sha256" "$MODEL_DIR/$MODEL_NAME.sha256"',
                 'cd "$APP_DIR"',
-                f"export LLM_MODEL=\"$MODEL_DIR/{model_name}\"",
+                'export LLM_MODEL="$MODEL_DIR/$MODEL_NAME"',
+                'export LLM_MODEL_PATH="$MODEL_DIR/$MODEL_NAME"',
+                *(
+                    [f"export LLM_MODEL_ID={shlex.quote(model_id)}"]
+                    if is_preset and model_id
+                    else []
+                ),
                 f"export LLM_CTX={context_size}",
+                f"export LLM_MIN_RAM_MIB={max(512, int(min_ram_mib))}",
                 f"export LLM_PORT={DEFAULT_REMOTE_PORT}",
                 'export LLM_HOST="127.0.0.1"',
                 'export LLM_KEYFILE="$KEY_DIR/api-key"',
-                f"LLM_THREADS={threads} bash scripts/start-server.sh || "
-                f"LLM_THREADS={fallback_threads} bash scripts/start-server.sh",
+                f'LLM_THREADS={threads} bash scripts/start-server.sh '
+                '--model-path "$MODEL_DIR/$MODEL_NAME" || '
+                f'LLM_THREADS={fallback_threads} bash scripts/start-server.sh '
+                '--model-path "$MODEL_DIR/$MODEL_NAME"',
                 "",
             ]
         )
@@ -416,6 +447,11 @@ class AdbProvisioner:
 
             remote_model_path = f"{stage_dir}/{model_file.name}"
             local_size = model_file.stat().st_size
+            profile = resolve_model_profile(model_id, str(model_file), context_size)
+            min_ram_mib = max(
+                512,
+                int(profile.get("estimated_ram_mb") or profile.get("min_available_mb") or 2560),
+            )
             if self._remote_model_matches(serial, remote_model_path, local_size, model_sha, mode):
                 self._emit(
                     state,
@@ -437,6 +473,19 @@ class AdbProvisioner:
                 )
                 if push_model.returncode != 0:
                     raise EdgeError(f"Failed to push model: {push_model.stderr.strip()}")
+
+            # Always stage the verified .sha256 sidecar alongside the GGUF.
+            with tempfile.NamedTemporaryFile("w", suffix=".sha256", delete=False) as sha_tmp:
+                sha_tmp.write(f"{model_sha}  {model_file.name}\n")
+                sha_tmp_path = Path(sha_tmp.name)
+            try:
+                push_sha = self._adb(
+                    serial, ["push", str(sha_tmp_path), f"{remote_model_path}.sha256"]
+                )
+                if push_sha.returncode != 0:
+                    raise EdgeError("Failed to push model .sha256 sidecar")
+            finally:
+                sha_tmp_path.unlink(missing_ok=True)
 
             local_port = self.port_allocator.allocate(serial)
             base_url = f"http://127.0.0.1:{local_port}"
@@ -470,8 +519,12 @@ class AdbProvisioner:
                     "chmod 600 ~/.config/junkyard-edge/api-key && "
                     f"ln -sf {shlex.quote(remote_model_path)} "
                     f"~/models/{shlex.quote(model_file.name)} && "
+                    f"cp {shlex.quote(remote_model_path)}.sha256 "
+                    f"~/models/{shlex.quote(model_file.name)}.sha256 && "
                     "cd ~/junkyard-edge-ai && "
                     f"LLM_MODEL=~/models/{shlex.quote(model_file.name)} "
+                    f"LLM_MODEL_PATH=~/models/{shlex.quote(model_file.name)} "
+                    f"LLM_MIN_RAM_MIB={min_ram_mib} "
                     f"LLM_CTX={context_size} "
                     f"LLM_PORT={DEFAULT_REMOTE_PORT} "
                     "LLM_HOST=127.0.0.1 "
@@ -488,7 +541,13 @@ class AdbProvisioner:
                     )
             else:
                 script_text = self._build_bootstrap_script(
-                    stage_dir, model_file.name, threads, context_size
+                    stage_dir,
+                    model_file.name,
+                    threads,
+                    context_size,
+                    model_sha,
+                    model_id,
+                    min_ram_mib=min_ram_mib,
                 )
                 with tempfile.NamedTemporaryFile("w", suffix=".sh", delete=False) as tmp:
                     tmp.write(script_text)

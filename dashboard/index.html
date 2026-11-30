@@ -345,6 +345,7 @@
                 <option value="qwen2.5-3b">qwen2.5-3b (Q4_K_M)</option>
                 <option value="qwen3-4b">qwen3-4b (Q4_K_M)</option>
               </select>
+              <button type="button" id="cluster-toggle-add-model" class="secondary-btn">+ Add Model</button>
               <label for="cluster-context">Context</label>
               <select id="cluster-context">
                 <option value="512">512</option>
@@ -352,13 +353,24 @@
                 <option value="2048">2048</option>
               </select>
               <input type="text" id="cluster-model-path" class="cluster-path-input" placeholder="Optional local GGUF path" aria-label="Optional local GGUF model path">
+              <button type="button" id="cluster-browse-gguf" class="secondary-btn">Browse…</button>
             </div>
             <div class="cluster-btn-group">
               <button type="button" id="cluster-form-btn" class="primary-btn">Form / Reconfigure Cluster</button>
               <button type="button" id="cluster-recalc-btn" class="secondary-btn">Recalculate Plan</button>
               <button type="button" id="cluster-rebalance-btn" class="secondary-btn">Rebalance</button>
-              <button type="button" id="cluster-open-chat" class="primary-btn" hidden>Open Localhost Chat</button>
+              <span id="cluster-lock-badge" class="mode-badge sim" hidden>Inference Active — Cluster Locked</span>
+              <button type="button" id="cluster-open-chat" class="primary-btn" hidden>Chat Here</button>
+              <button type="button" id="cluster-open-browser" class="secondary-btn" hidden>Open Chat in Browser</button>
             </div>
+          </div>
+          <div id="cluster-add-model-panel" class="cluster-add-model-panel" hidden>
+            <div class="cluster-btn-group">
+              <input type="text" id="cluster-add-model-path" class="cluster-path-input cluster-add-path-input" placeholder="/Users/.../model.gguf" aria-label="Downloaded GGUF model path">
+              <button type="button" id="cluster-add-model-browse" class="secondary-btn">Browse…</button>
+              <button type="button" id="cluster-add-model-submit" class="primary-btn">Add &amp; Select</button>
+            </div>
+            <div id="cluster-add-model-error" class="cluster-compat-warn" hidden role="alert"></div>
           </div>
           <div id="cluster-bootstrap-box" class="cluster-bootstrap-box" hidden></div>
           <div id="cluster-plan" class="cluster-plan"></div>

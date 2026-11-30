@@ -1,0 +1,3 @@
+# Desktop Command Center & macOS packaging dependencies (isolated from edge/ runtime)
+pywebview>=5.0
+pyinstaller>=6.10

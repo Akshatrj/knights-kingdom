@@ -13,6 +13,7 @@ import socket
 import subprocess
 import sys
 import time
+from pathlib import Path
 
 from .client import Client
 from .config import ROOT, Config, EdgeError, atomic_json, key_path, read_key, state_dir
@@ -137,17 +138,38 @@ def start(allow_fallback=False):
             raise EdgeError("Server already running; use status-server.sh or stop-server.sh")
         config = settings()
         requested = os.environ.get("LLM_MODEL_ID")
+        explicit_path = os.environ.get("LLM_MODEL_PATH")
         available = collect()["available_ram_mb"]
-        if allow_fallback and requested == "qwen2.5-3b":
-            selected, info = select_for_memory(requested, available, config["context"], True)
-        else:
-            # Keep the exact requested artifact for benchmarks and explicit model paths.
-            info = model_info(requested)
+        if explicit_path:
+            mpath = Path(explicit_path).expanduser()
+            sidecar = Path(str(mpath) + ".sha256")
+            if not mpath.is_file() or not sidecar.is_file():
+                raise EdgeError("Model integrity failed or missing; run scripts/download-model.sh")
+            expected_sha = sidecar.read_text().strip().split()[0]
+            size_bytes = mpath.stat().st_size
+            size_mb = max(1, size_bytes // (1024 * 1024))
+            info = {
+                "filename": mpath.name,
+                "size": size_bytes,
+                "sha256": expected_sha,
+                "min_available_mb": max(512, int(size_mb * 1.25) + 256),
+            }
             require_ram(info, available, config["context"])
-            selected = requested
+            selected = requested or mpath.stem
+            os.environ["LLM_MODEL"] = str(mpath)
+            if not validate(mpath, info):
+                raise EdgeError("Model integrity failed or missing; run scripts/download-model.sh")
+        else:
+            if allow_fallback and requested == "qwen2.5-3b":
+                selected, info = select_for_memory(requested, available, config["context"], True)
+            else:
+                # Keep the exact requested artifact for benchmarks and explicit model paths.
+                info = model_info(requested)
+                require_ram(info, available, config["context"])
+                selected = requested
+            if not validate(model_path(info), info):
+                raise EdgeError("Model integrity failed or missing; run scripts/download-model.sh")
         config.update(requested_profile=requested, selected_profile=selected)
-        if not validate(model_path(info), info):
-            raise EdgeError("Model integrity failed or missing; run scripts/download-model.sh")
         read_key(create=True)
         binary = shutil.which(os.environ.get("LLAMA_SERVER_BIN", "llama-server"))
         if not binary:

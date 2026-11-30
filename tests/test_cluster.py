@@ -195,3 +195,98 @@ def test_worker_lifecycle_and_safe_reconfiguration_during_active_inference():
     snap = mgr.remove_worker("phone-3", stop_inference=True)
     assert mgr.inference_active is False
     assert [w["device_id"] for w in snap["active_workers"]] == ["phone-1", "phone-2"]
+
+
+def test_scan_local_gguf_models_finds_nested_files(tmp_path, monkeypatch):
+    from edge.scheduler import scan_local_gguf_models
+
+    # Depth 1, 2, 3 should be found; depth 4 should be skipped.
+    (tmp_path / "top.gguf").write_bytes(b"0" * (2 * 1024 * 1024))
+    d2 = tmp_path / "org" / "sub"
+    d2.mkdir(parents=True)
+    (d2 / "nested.GGUF").write_bytes(b"0" * (4 * 1024 * 1024))
+    d4 = tmp_path / "a" / "b" / "c" / "d"
+    d4.mkdir(parents=True)
+    (d4 / "too-deep.gguf").write_bytes(b"0" * (1024 * 1024))
+    (tmp_path / "ignore.txt").write_text("not a model")
+
+    monkeypatch.setenv("JUNKYARD_MODEL_DIRS", str(tmp_path))
+    found = scan_local_gguf_models()
+    names = {m["name"] for m in found}
+    assert "top.gguf" in names
+    assert "nested.GGUF" in names
+    assert "too-deep.gguf" not in names
+    assert "ignore.txt" not in names
+
+
+def test_custom_gguf_dynamic_ram_estimation_single_vs_multi_phone(tmp_path):
+    from edge.scheduler import resolve_model_profile, schedule_cluster
+
+    # Simulate a ~3.2 GiB custom GGUF file (using sparse/seek or small test + size check;
+    # here we create a 4 MiB file and verify scaling, plus test resolve_model_profile).
+    import os
+
+    custom_gguf = tmp_path / "custom-llama-7b-q4.gguf"
+    custom_gguf.write_bytes(b"GGUF")
+    # Truncate to 3200 MiB sparse file so stat().st_size is 3200 MiB without writing 3.2 GB!
+    os.truncate(custom_gguf, 3200 * 1024 * 1024)
+
+    profile = resolve_model_profile("local:custom-llama-7b-q4", str(custom_gguf), context=1024)
+    assert profile["custom"] is True
+    # 3200 * 1.25 + 512 = 4512 MiB estimated
+    assert profile["estimated_ram_mb"] == 4512
+
+    # 1 phone with 3000 MiB available RAM -> insufficient
+    one_phone = [make_phone(1, ram_mb=3000)]
+    plan_one = schedule_cluster(one_phone, profile, context=1024, model_name=profile["id"])
+    assert plan_one.metrics.fits_model is False
+    assert plan_one.required_ram_mb == 4512
+
+    # 2 phones with 3000 MiB each (6000 MiB combined) -> fits!
+    two_phones = [make_phone(1, ram_mb=3000), make_phone(2, ram_mb=3000)]
+    plan_two = schedule_cluster(two_phones, profile, context=1024, model_name=profile["id"])
+    assert plan_two.metrics.fits_model is True
+    assert plan_two.metrics.model_capacity_mb == 6000
+
+
+def test_custom_model_registry_add_validate_dedupe_and_remove(tmp_path, monkeypatch):
+    from edge.scheduler import (
+        add_custom_model,
+        load_custom_models,
+        merged_local_models,
+        remove_custom_model,
+    )
+
+    reg_file = tmp_path / "custom-models.json"
+    monkeypatch.setattr("pathlib.Path.home", staticmethod(lambda: tmp_path))
+    monkeypatch.setenv("JUNKYARD_CUSTOM_MODELS_FILE", str(reg_file))
+    monkeypatch.setenv("JUNKYARD_MODEL_DIRS", str(tmp_path / "empty-models"))
+
+    # Missing file and non-.gguf file must fail with clear errors.
+    with pytest.raises(EdgeError, match="not found"):
+        add_custom_model(str(tmp_path / "missing.gguf"))
+    bad_ext = tmp_path / "not-a-model.bin"
+    bad_ext.write_bytes(b"123")
+    with pytest.raises(EdgeError, match=r"\.gguf"):
+        add_custom_model(str(bad_ext))
+
+    # Valid custom GGUF is persisted and deduplicated by resolved path.
+    gguf = tmp_path / "qwen3.5-0.8b.gguf"
+    gguf.write_bytes(b"GGUF" + b"0" * (2 * 1024 * 1024))
+    entry1 = add_custom_model(str(gguf), name="Qwen 0.8B")
+    assert entry1["source"] == "custom"
+    assert entry1["name"] == "Qwen 0.8B"
+    assert entry1["estimated_ram_mb"] > 0
+
+    entry2 = add_custom_model(str(gguf), name="Qwen 0.8B Updated")
+    assert len(load_custom_models()) == 1
+    assert entry2["name"] == "Qwen 0.8B Updated"
+
+    merged = merged_local_models()
+    assert len(merged) == 1
+    assert merged[0]["source"] == "custom"
+
+    # Removal cleans up the registry.
+    assert remove_custom_model(str(gguf)) is True
+    assert load_custom_models() == []
+    assert remove_custom_model(str(gguf)) is False

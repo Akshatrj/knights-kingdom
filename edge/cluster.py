@@ -9,7 +9,6 @@ from dataclasses import asdict, dataclass, field
 
 from .config import EdgeError
 from .discovery import AdbDiscoveryBackend, DeviceInfo, DeviceInventory, MockDiscoveryBackend
-from .models import model_info
 from .models import model_path as default_model_path
 from .provisioner import (
     CompositeProvisioner,
@@ -20,6 +19,7 @@ from .scheduler import (
     DistributionPlan,
     WorkerAllocation,
     check_compatibility,
+    resolve_model_profile,
     schedule_cluster,
 )
 
@@ -228,7 +228,9 @@ class ClusterManager:
         with self._lock:
             target_model = model_name or self.model_name
             target_ctx = context or self.context
-            profile = model_info(target_model)
+            profile = self._resolve_profile_locked(
+                target_model, self.model_path_override, target_ctx
+            )
             chosen: list[str] = []
             for dev in self.inventory.list_devices():
                 if dev.device_id in self._excluded_ids:
@@ -249,8 +251,20 @@ class ClusterManager:
             self.inference_active = False
             self.last_event = f"Stopped active inference safely before {action}."
 
+    def _resolve_profile_locked(
+        self,
+        model_name: str | None = None,
+        model_path: str | None = None,
+        context: int | None = None,
+    ) -> dict:
+        return resolve_model_profile(
+            model_name=model_name or self.model_name,
+            model_path=model_path if model_path is not None else self.model_path_override,
+            context=context if context is not None else self.context,
+        )
+
     def _rebuild_active_plan_locked(self) -> DistributionPlan:
-        profile = model_info(self.model_name)
+        profile = self._resolve_profile_locked()
         active_devs = [
             dev
             for dev in self.inventory.list_devices()
@@ -357,7 +371,7 @@ class ClusterManager:
                 self.model_path_override = model_path
             if context is not None:
                 self.context = context
-            profile = model_info(self.model_name)
+            profile = self._resolve_profile_locked()
             spec = self._model_spec(profile, self.model_name, model_path)
 
             selected = self.selected_devices()
@@ -426,7 +440,7 @@ class ClusterManager:
                 raise EdgeError(f"Unknown device: {device_id}")
             if device_id in self._excluded_ids:
                 raise EdgeError(f"Device {device_id} is excluded; include it first.")
-            profile = model_info(self.model_name)
+            profile = self._resolve_profile_locked()
             ok, reasons = check_compatibility(dev, profile, self.context)
             if not ok:
                 self._rejected[device_id] = reasons
@@ -504,7 +518,7 @@ class ClusterManager:
             dev = self.inventory.get(device_id)
             if not dev or dev.status != "online" or not dev.authorized:
                 raise EdgeError(f"Cannot restart {device_id}: device is not online/authorized.")
-            profile = model_info(self.model_name)
+            profile = self._resolve_profile_locked()
             spec = self._model_spec(profile, self.model_name, self.model_path_override)
 
         plan_entry = {
@@ -525,10 +539,21 @@ class ClusterManager:
             self.last_event = f"Restarted worker {worker.label} ({device_id})."
             return self.snapshot()
 
-    def recalculate_plan(self) -> dict:
+    def recalculate_plan(
+        self,
+        model_name: str | None = None,
+        context: int | None = None,
+        model_path: str | None = None,
+    ) -> dict:
         with self._lock:
+            if model_name:
+                self.model_name = model_name
+            if context is not None:
+                self.context = context
+            if model_path is not None:
+                self.model_path_override = model_path or None
             if not self._active_workers:
-                profile = model_info(self.model_name)
+                profile = self._resolve_profile_locked()
                 eligible = [
                     d
                     for d in self.selected_devices()
@@ -548,6 +573,25 @@ class ClusterManager:
             self._rebuild_active_plan_locked()
             self.last_event = "Rebalanced computation across active workers."
             return self.snapshot()
+
+    def teardown_all(self) -> None:
+        """Stop all bootstrap pollers and tear down every active/provisioned worker."""
+        with self._lock:
+            all_ids = list(
+                set(self._active_workers) | set(self._provisions) | set(self._bootstrap_threads)
+            )
+            for did in all_ids:
+                self._stop_bootstrap_poller_locked(did)
+            self._active_workers.clear()
+            self._provisions.clear()
+            self.staged_models.clear()
+            self.inference_active = False
+            self.plan = None
+        for did in all_ids:
+            try:
+                self.provisioner.teardown_worker(did)
+            except Exception:
+                pass
 
     def run_simulated_inference(self) -> dict:
         """Record a task execution ONLY on running active workers (never unselected devices)."""
@@ -570,7 +614,7 @@ class ClusterManager:
             available = self.available_devices()
             selected = self.selected_devices()
             workers = self.active_workers()
-            profile = model_info(self.model_name)
+            profile = self._resolve_profile_locked()
 
             compat_map = {}
             for dev in available:
