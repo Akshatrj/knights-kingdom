@@ -1,0 +1,129 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+---
+
+<BaseLayout
+  title="Impact — Junkyard Edge AI"
+  description="Sustainability rationale, Junkyard Computing research context, and honest current scope limits for Junkyard Edge AI."
+>
+  <section class="section">
+    <div class="container">
+      <h1>Impact &amp; Research Context</h1>
+      <p class="section-subtitle">
+        Why repurposing idle smartphones matters for hardware carbon, what existing edge research has tested, and where this project actually stands today.
+      </p>
+
+      <article class="card">
+        <h2>Making a phone costs more carbon than using one for years</h2>
+        <ul class="impact-list">
+          <li>
+            <strong>Manufacturing dominates lifetime emissions:</strong> Most of a smartphone's lifetime carbon footprint comes from manufacturing the device rather than operating it.
+            <a
+              class="source-link"
+              href="https://www.weforum.org/stories/circular-economy/repair-not-recycle-tackle-ewaste-circular-economy-smartphones-cn"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              [World Economic Forum]
+            </a>
+          </li>
+          <li>
+            <strong>Most retired phones sit idle:</strong> Smartphones represent roughly a tenth of global e-waste, and the large majority of decommissioned phones are neither recycled nor properly reused — they simply sit unused.
+            <a
+              class="source-link"
+              href="https://www.weforum.org/stories/circular-economy/repair-not-recycle-tackle-ewaste-circular-economy-smartphones-cn"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              [WEF]
+            </a>
+            <a
+              class="source-link"
+              href="https://arxiv.org/abs/2110.06870"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              [UC San Diego]
+            </a>
+          </li>
+          <li>
+            <strong>Lifespan extension modeling:</strong> Peer-reviewed modeling suggests that extending useful device lifespans at scale could meaningfully cut cumulative emissions this decade, framed as an estimate under stated assumptions of 50–100% lifespan extension rather than a guaranteed outcome.
+            <a
+              class="source-link"
+              href="https://nora.nerc.ac.uk/id/eprint/533466/1/"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              [NORA / NERC]
+            </a>
+          </li>
+        </ul>
+      </article>
+    </div>
+  </section>
+
+  <section class="section">
+    <div class="container">
+      <article class="card">
+        <h2>This idea has a name, and it's been tested</h2>
+        <ul class="impact-list">
+          <li>
+            <strong>Junkyard Computing (UC San Diego):</strong> Researchers showed that older smartphones' compute capabilities meet or exceed what modern cloud microservices need, and across old servers, laptops, and smartphones, phones demonstrated the strongest carbon-saving potential across the widest range of applications.
+            <a
+              class="source-link"
+              href="https://arxiv.org/abs/2110.06870"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              [arXiv:2110.06870]
+            </a>
+          </li>
+          <li>
+            <strong>Smartphone cloudlets (University of Tartu):</strong> Researchers wired discarded smartphones together into a micro-cloudlet and found they outperformed Raspberry Pi-class hardware on real edge workloads at very low build cost.
+            <a
+              class="source-link"
+              href="https://spectrum.ieee.org/smartphone-data-centers"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              [IEEE Spectrum]
+            </a>
+          </li>
+        </ul>
+
+        <div class="callout">
+          <p>
+            <strong>Scope note:</strong> These are small-scale edge and IoT research results — not a claim that repurposed phone clusters replace data centers.
+          </p>
+        </div>
+      </article>
+    </div>
+  </section>
+
+  <section class="section">
+    <div class="container">
+      <h2 class="section-title">Where this project fits</h2>
+      <div class="grid-2">
+        <article class="card">
+          <h3>Current</h3>
+          <p>
+            Junkyard Edge AI lets anyone turn an otherwise idle Android phone into a local AI inference server, for personal or small-scale use.
+          </p>
+        </article>
+
+        <article class="card">
+          <h3>What we're exploring</h3>
+          <p>
+            Using pools of idle, repurposed phones as a very low-cost overflow/burst tier for AI inference during traffic spikes. This is a direction we're exploring — a hypothesis inspired by the research above, not a benchmarked result or proven capability. No performance or cost numbers are claimed for it.
+          </p>
+        </article>
+      </div>
+
+      <div class="callout callout-warn">
+        <p>
+          <strong>Current repo scope limits:</strong> The macOS Apple Silicon (<code>arm64</code>) Command Center build (<code>v0.1.0</code>) and Mac simulation/software flows are available today. Physical Realme 6 Pro inference and multi-phone cluster benchmarks remain unvalidated on hardware, and Intel macOS, Windows, and Linux builds are not yet available.
+        </p>
+      </div>
+    </div>
+  </section>
+</BaseLayout>

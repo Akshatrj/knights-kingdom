@@ -1,0 +1,63 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+
+const docs = [
+  {
+    title: 'README — Overview & Quickstart',
+    href: 'https://github.com/Akshatrj/knights-kingdom/blob/main/README.md',
+    description: 'Local demo mode, API key setup, Termux/phone scripts, and development test commands.',
+  },
+  {
+    title: 'macOS Desktop App Guide',
+    href: 'https://github.com/Akshatrj/knights-kingdom/blob/main/docs/DESKTOP_APP_MACOS.md',
+    description: 'Running the Command Center app from source, building the arm64 DMG, and Gatekeeper notes.',
+  },
+  {
+    title: 'Realme 6 Pro Phone Runbook',
+    href: 'https://github.com/Akshatrj/knights-kingdom/blob/main/docs/TOMORROW_REALME_RUNBOOK.md',
+    description: 'Step-by-step Termux setup, model checksum verification, and phone smoke test.',
+  },
+  {
+    title: 'Cluster Scalability',
+    href: 'https://github.com/Akshatrj/knights-kingdom/blob/main/docs/CLUSTER_SCALABILITY.md',
+    description: 'Architecture notes for ADB provisioning, device discovery, and cluster routing.',
+  },
+  {
+    title: 'Research & Risks',
+    href: 'https://github.com/Akshatrj/knights-kingdom/blob/main/docs/RESEARCH_AND_RISKS.md',
+    description: 'Hardware constraints, memory gates, and safety boundaries.',
+  },
+  {
+    title: 'Evidence & Telemetry',
+    href: 'https://github.com/Akshatrj/knights-kingdom/blob/main/docs/EVIDENCE.md',
+    description: 'How Flight Recorder separates REAL_DEVICE, MAC_LOCAL, and SIMULATED runs.',
+  },
+];
+---
+
+<BaseLayout
+  title="Docs — Junkyard Edge AI"
+  description="Links to the Junkyard Edge AI README, macOS desktop app guide, phone runbook, and architecture docs on GitHub."
+>
+  <section class="section">
+    <div class="container">
+      <h1>Documentation</h1>
+      <p class="section-subtitle">
+        Canonical documentation lives in the GitHub repository. Follow the links below for setup, runbooks, and architecture details.
+      </p>
+
+      <div class="grid-2">
+        {docs.map((doc) => (
+          <article class="card">
+            <h2>
+              <a href={doc.href} target="_blank" rel="noopener noreferrer">
+                {doc.title}
+              </a>
+            </h2>
+            <p>{doc.description}</p>
+          </article>
+        ))}
+      </div>
+    </div>
+  </section>
+</BaseLayout>
