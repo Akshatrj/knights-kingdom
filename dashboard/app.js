@@ -18,6 +18,44 @@ function setMetric(id, value, unit = '', isFailedRead = false) {
   }
 }
 
+function setTelemetryMetric(id, value, unit = '', loading = false) {
+  const node = el(id);
+  if (!node) return;
+  if (loading) {
+    node.textContent = 'Reading device stats…';
+    node.className = 'metric-val loading';
+    return;
+  }
+  if (value === null || value === undefined || (typeof value === 'number' && isNaN(value))) {
+    node.replaceChildren(document.createTextNode('Unavailable on this device '));
+    const info = document.createElement('span');
+    info.className = 'info-affordance';
+    info.textContent = 'ⓘ';
+    info.title = 'Some phones or connection modes do not expose this sensor.';
+    node.appendChild(info);
+    node.className = 'metric-val unavailable';
+    return;
+  }
+  const formatted = typeof value === 'number' ? value.toFixed(2) + (unit ? ' ' + unit : '') : String(value);
+  node.textContent = formatted;
+  node.className = 'metric-val measured';
+}
+
+function setErrorChip(count) {
+  const node = el('errors');
+  if (!node) return;
+  const n = Number.isFinite(Number(count)) ? Math.max(0, Math.trunc(Number(count))) : 0;
+  if (n === 0) {
+    node.textContent = 'All good';
+    node.className = 'error-chip ok';
+    node.title = 'No observed errors — open Flight Recorder log';
+  } else {
+    node.textContent = `${n} ${n === 1 ? 'issue' : 'issues'}`;
+    node.className = 'error-chip warn';
+    node.title = `${n} observed issue(s) — open Flight Recorder log`;
+  }
+}
+
 const formatMetric = (value, unit) => Number.isFinite(value)
   ? value.toFixed(2) + ' ' + unit : 'Not measured';
 const CHAT_TIMEOUT_MS = 120_000;
@@ -191,6 +229,7 @@ function updateModePill(mode) {
 }
 
 let statusPending = false;
+let hasFetchedStatus = false;
 
 async function refresh() {
   if (statusPending) return;
@@ -201,6 +240,10 @@ async function refresh() {
 
   if (statusDot) statusDot.className = 'status-dot checking';
   setSkeleton(true);
+  if (!hasFetchedStatus) {
+    setTelemetryMetric('ram', null, 'MiB', true);
+    setTelemetryMetric('battery', null, '°C', true);
+  }
 
   // 4s Timeout via AbortController (Requirement 1)
   const controller = new AbortController();
@@ -219,7 +262,8 @@ async function refresh() {
       lastServerUptimeTimestamp = performance.now();
     }
 
-    setMetric('errors', s.error_count);
+    hasFetchedStatus = true;
+    setErrorChip(s.error_count);
     if (!s.connected) {
       throw new Error(s.error || 'Connection failed to local server backend');
     }
@@ -254,8 +298,8 @@ async function refresh() {
     setMetric('speed', s.connected ? s.tokens_per_second : null, 'tok/s');
 
     const snap = s.simulated ? {} : s.device_snapshot || {};
-    setMetric('ram', snap.available_ram_mb, 'MiB');
-    setMetric('battery', snap.battery_temperature_c, '°C');
+    setTelemetryMetric('ram', snap.available_ram_mb, 'MiB', false);
+    setTelemetryMetric('battery', snap.battery_temperature_c, '°C', false);
 
     const snapNote = el('snapshot');
     if (snapNote) {
@@ -265,6 +309,7 @@ async function refresh() {
     }
 
   } catch (err) {
+    hasFetchedStatus = true;
     serverIsSimulated = false;
     show('snapshot', 'No device telemetry available.');
     lastCheckedTimeString = new Date().toLocaleTimeString();
@@ -289,8 +334,8 @@ async function refresh() {
     setMetric('server-model', null, '', true);
     setMetric('latency', null, 's');
     setMetric('speed', null, 'tok/s');
-    setMetric('ram', null, 'MiB');
-    setMetric('battery', null, '°C');
+    setTelemetryMetric('ram', null, 'MiB', false);
+    setTelemetryMetric('battery', null, '°C', false);
 
   } finally {
     clearTimeout(timeoutId);

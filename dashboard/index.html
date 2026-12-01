@@ -227,11 +227,11 @@
           <div class="metrics-grid grid-device" aria-label="Device Telemetry">
             <article class="metric-card" title="Linux MemAvailable from /proc/meminfo on target device">
               <span>Available device RAM</span>
-              <strong id="ram" class="metric-val">Not measured</strong>
+              <strong id="ram" class="metric-val loading">Reading device stats…</strong>
             </article>
             <article class="metric-card" title="Battery temperature sensor via Android Termux:API">
               <span>Battery temperature</span>
-              <strong id="battery" class="metric-val">Not measured</strong>
+              <strong id="battery" class="metric-val loading">Reading device stats…</strong>
             </article>
           </div>
           <p id="snapshot" class="muted telemetry-note">No device telemetry snapshot supplied.</p>
@@ -246,7 +246,7 @@
             </article>
             <article class="metric-card" title="Total failed API requests or connection timeouts observed">
               <span>Observed errors</span>
-              <strong id="errors" class="metric-val">0</strong>
+              <a id="errors" class="error-chip ok" href="#flight-recorder" title="No observed errors — open Flight Recorder log">All good</a>
             </article>
           </div>
         </div>
