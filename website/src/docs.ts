@@ -1,9 +1,9 @@
 import { Marked, TextRenderer } from 'marked';
-import architecture from '../../docs/CLUSTER_SCALABILITY.md?raw';
-import evidence from '../../docs/EVIDENCE.md?raw';
-import macos from '../../docs/DESKTOP_APP_MACOS.md?raw';
-import phone from '../../docs/ANDROID_SETUP.md?raw';
-import risks from '../../docs/RESEARCH_AND_RISKS.md?raw';
+import architecture from './data/docs/CLUSTER_SCALABILITY.md?raw';
+import evidence from './data/docs/EVIDENCE.md?raw';
+import macos from './data/docs/DESKTOP_APP_MACOS.md?raw';
+import phone from './data/docs/ANDROID_SETUP.md?raw';
+import risks from './data/docs/RESEARCH_AND_RISKS.md?raw';
 
 const repository = 'https://github.com/Akshatrj/knights-kingdom/blob/main/';
 
