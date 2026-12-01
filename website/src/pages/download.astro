@@ -1,0 +1,111 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import GatekeeperGuide from '../components/GatekeeperGuide.astro';
+import {
+  DMG_FILENAME,
+  RELEASES_PAGE_URL,
+  SHA256_FILENAME,
+  STATIC_DMG_URL,
+  STATIC_SHA256_URL,
+} from '../scripts/download-helpers';
+---
+
+<BaseLayout
+  title="Download — Junkyard Edge AI"
+  description="Download Junkyard Command Center for macOS Apple Silicon (arm64), verify SHA-256 checksums, and review Gatekeeper instructions."
+>
+  <section class="section">
+    <div class="container">
+      <h1>Download Junkyard Command Center</h1>
+      <p class="section-subtitle" id="os-detection-note">
+        Showing all platforms. Choose your architecture carefully below.
+      </p>
+
+      <div class="release-meta-bar" aria-live="polite">
+        <span class="badge badge-accent mono" id="release-version" hidden></span>
+        <span class="badge mono" id="release-size" hidden></span>
+        <a
+          id="release-notes-link"
+          href={RELEASES_PAGE_URL}
+          target="_blank"
+          rel="noopener noreferrer"
+          hidden
+        >
+          View release notes on GitHub
+        </a>
+      </div>
+
+      <div id="os-sections" class="os-sections">
+        <article class="card os-card" id="os-mac">
+          <div class="os-card-header">
+            <h2>macOS</h2>
+            <span class="badge">Apple Silicon available</span>
+          </div>
+          <p>
+            Select the build matching your Mac processor. Browser user agents report Intel on all Macs, so verify your chip in <strong>Apple menu → About This Mac</strong>.
+          </p>
+          <div class="cta-row os-actions">
+            <a class="btn btn-primary" href={STATIC_DMG_URL}>
+              macOS (Apple Silicon / M1–M4)
+            </a>
+            <button
+              class="btn btn-disabled"
+              type="button"
+              disabled
+              aria-disabled="true"
+            >
+              macOS (Intel) — Coming soon
+            </button>
+          </div>
+
+          <div class="checksum-panel">
+            <div class="checksum-row">
+              <span class="checksum-label">SHA-256 ({DMG_FILENAME}):</span>
+              <code class="checksum-value mono" id="release-checksum">Checking release notes…</code>
+            </div>
+            <div class="checksum-actions">
+              <a class="btn btn-secondary" href={STATIC_SHA256_URL}>
+                Download {SHA256_FILENAME}
+              </a>
+            </div>
+          </div>
+        </article>
+
+        <article class="card os-card" id="os-windows">
+          <div class="os-card-header">
+            <h2>Windows</h2>
+            <span class="badge">Coming soon</span>
+          </div>
+          <p>No Windows build is available yet.</p>
+          <div class="cta-row os-actions">
+            <button class="btn btn-disabled" type="button" disabled aria-disabled="true">
+              Windows — Coming soon
+            </button>
+          </div>
+        </article>
+
+        <article class="card os-card" id="os-linux">
+          <div class="os-card-header">
+            <h2>Linux</h2>
+            <span class="badge">Coming soon</span>
+          </div>
+          <p>No Linux desktop package is available yet. You can run the Python CLI/dashboard from source on GitHub.</p>
+          <div class="cta-row os-actions">
+            <button class="btn btn-disabled" type="button" disabled aria-disabled="true">
+              Linux — Coming soon
+            </button>
+          </div>
+        </article>
+      </div>
+
+      <details class="card release-notes-wrap" id="release-notes-wrap" hidden>
+        <summary>Release notes</summary>
+        <div id="release-notes-body" class="release-notes-body"></div>
+      </details>
+    </div>
+  </section>
+
+  <GatekeeperGuide />
+
+  <script src="../scripts/download.ts"></script>
+</BaseLayout>
