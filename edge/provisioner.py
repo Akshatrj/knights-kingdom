@@ -323,7 +323,7 @@ class AdbProvisioner:
                 f"wc -c < {shlex.quote(remote_path)} 2>/dev/null",
             ]
         else:
-            cmd = ["shell", "wc", "-c", "<", remote_path]
+            cmd = ["shell", "sh", "-c", f"wc -c < {shlex.quote(remote_path)} 2>/dev/null"]
         proc = self._adb(serial, cmd)
         if proc.returncode != 0:
             return False
@@ -335,10 +335,11 @@ class AdbProvisioner:
             return False
 
         # Verify remote sha256 if sha256sum is available on device.
+        quoted = shlex.quote(remote_path)
         sha_cmd = (
-            ["shell", "run-as", "com.termux", "sha256sum", remote_path]
+            ["shell", "run-as", "com.termux", "sh", "-c", f"sha256sum {quoted}"]
             if mode == "debug_termux_run_as"
-            else ["shell", "sha256sum", remote_path]
+            else ["shell", "sh", "-c", f"sha256sum {quoted}"]
         )
         sha_proc = self._adb(serial, sha_cmd, timeout=60.0)
         if sha_proc.returncode == 0 and sha_proc.stdout.strip():

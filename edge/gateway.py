@@ -65,6 +65,9 @@ class Handler(BaseHTTPRequestHandler):
             headers = {
                 k: self.headers[k] for k in ("Authorization", "Content-Type") if k in self.headers
             }
+            if not self.path.startswith("/") or self.path.startswith("//"):
+                self.send_error(400)
+                return
             url = self.server.backend + self.path
             streaming = inference and requests_stream(body)
             if streaming:

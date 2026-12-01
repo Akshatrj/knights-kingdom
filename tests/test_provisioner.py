@@ -715,3 +715,23 @@ def test_adb_provisioner_bootstrap_injection_succeeds_on_attempt_1(monkeypatch):
 
     assert state.stage == ProvisioningStage.READY
     assert sleeps == []
+
+
+def test_adb_provisioner_quotes_remote_path_in_remote_model_matches(monkeypatch):
+    cmds: list[list[str]] = []
+
+    def fake_run(cmd, **kwargs):
+        cmds.append(cmd)
+        if "wc -c" in " ".join(cmd):
+            return subprocess.CompletedProcess(cmd, 0, stdout="1234\n", stderr="")
+        if "sha256sum" in " ".join(cmd):
+            return subprocess.CompletedProcess(cmd, 0, stdout="abcd  model.gguf\n", stderr="")
+        return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    prov = AdbProvisioner(adb_bin="adb")
+    remote = "/sdcard/Download/junkyard/My Model;id.gguf"
+    assert prov._remote_model_matches("SER1", remote, 1234, "abcd", "fdroid_bootstrap") is True
+    assert len(cmds) == 2
+    assert "'/sdcard/Download/junkyard/My Model;id.gguf'" in " ".join(cmds[0])
+    assert "'/sdcard/Download/junkyard/My Model;id.gguf'" in " ".join(cmds[1])

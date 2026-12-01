@@ -243,3 +243,12 @@ def test_cluster_router_sse_streaming_chunks_and_done(tmp_path, monkeypatch):
         assert len(deltas) > 1
         assert "mock-sse-1" in "".join(deltas)
         assert dashboard.cluster.inference_active is False
+
+
+def test_dashboard_serves_index_with_view_chat_query(running_dashboard):
+    _, server = running_dashboard
+    with urllib.request.urlopen(
+        f"http://127.0.0.1:{server.server_port}/?view=chat", timeout=5
+    ) as resp:
+        assert resp.status == 200
+        assert "text/html" in resp.headers.get("Content-Type", "")

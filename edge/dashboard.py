@@ -96,13 +96,14 @@ class Handler(BaseHTTPRequestHandler):
         if not self.local_request():
             self.send(403, {"error": "Local origin required"})
             return
-        if self.path in ("/", "/app.js", "/style.css", "/logo.png"):
+        path = urlsplit(self.path).path
+        if path in ("/", "/app.js", "/style.css", "/logo.png"):
             name, kind = {
                 "/": ("index.html", "text/html"),
                 "/app.js": ("app.js", "text/javascript"),
                 "/style.css": ("style.css", "text/css"),
                 "/logo.png": ("logo.png", "image/png"),
-            }[self.path]
+            }[path]
             try:
                 asset = (get_resource_root() / "dashboard" / name).read_bytes()
             except FileNotFoundError:

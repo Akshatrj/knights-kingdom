@@ -1,6 +1,7 @@
 """Fake inference only. Every successful response identifies itself as simulated."""
 
 import argparse
+import hmac
 import json
 import threading
 import time
@@ -39,7 +40,9 @@ class Handler(BaseHTTPRequestHandler):
             pass
 
     def authorized(self):
-        return self.headers.get("Authorization") == "Bearer " + self.server.key
+        return hmac.compare_digest(
+            self.headers.get("Authorization", ""), "Bearer " + self.server.key
+        )
 
     def do_GET(self):
         if self.path == "/health":

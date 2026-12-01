@@ -28,6 +28,7 @@ The index is loaded once at startup (a few seconds) instead of per question,
 which is most of why this answers faster than the CLI.
 """
 import argparse
+import hmac
 import json
 import os
 import sys
@@ -202,7 +203,9 @@ class Handler(BaseHTTPRequestHandler):
         if not self.server.require_key:
             return True
         sent = self.headers.get("Authorization", "")
-        return sent.startswith("Bearer ") and sent[7:].strip() == self.server.key
+        return sent.startswith("Bearer ") and hmac.compare_digest(
+            sent[7:].strip(), self.server.key
+        )
 
     # -- routes ------------------------------------------------------------
     def do_GET(self):
