@@ -355,6 +355,15 @@ pre.code-block {
   font-size: 14px;
 }
 
+.footer-team {
+  align-items: baseline;
+  gap: 4px 16px;
+}
+
+.footer-team a {
+  color: var(--text);
+}
+
 .footer-note {
   margin: 0;
   font-size: 13px;

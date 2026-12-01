@@ -2,49 +2,46 @@ import ScrollStack, { ScrollStackItem } from './react-bits/ScrollStack';
 
 const cards = [
   {
-    label: 'Inference',
-    title: 'Give old phones a new job.',
-    description: 'Run quantized GGUF models on a compatible Android phone using Termux and llama.cpp.',
-    href: '/docs/phone/',
-    action: 'Check phone compatibility',
+    title: 'Calculate queue capacity',
+    capture: 'queue-capacity',
+    alt: 'Junkyard AI calculates the backlog under sustained load and the time needed to clear it.',
   },
   {
-    label: 'Local API',
-    title: 'Keep the conversation local.',
-    description: 'Connect through an authenticated local API. The phone runs the model and the key stays outside the repository.',
-    href: '/docs/',
-    action: 'Read the documentation',
+    title: 'Resolve conflicting documents',
+    capture: 'policy-retrieval',
+    alt: 'Junkyard AI proposes retrieval and citation rules for an offline assistant with conflicting policy versions.',
   },
   {
-    label: 'Flight Recorder',
-    title: 'See how each run performed.',
-    description: 'Review latency and device readings, distinguish hardware runs from simulations, and export evidence as JSON or CSV.',
-    href: '/docs/evidence/',
-    action: 'Read the evidence log',
+    title: 'Compare inference bottlenecks',
+    capture: 'latency-analysis',
+    alt: 'Junkyard AI calculates how faster prompt processing and faster decoding change total inference time.',
   },
   {
-    label: 'Command Center',
-    title: 'Manage phones from your Mac.',
-    description: 'Find USB-connected devices, check available memory, and compare CPU thread settings on supported hardware.',
-    href: '/download/',
-    action: 'Get Command Center',
+    title: 'Write a SQLite report',
+    capture: 'database-query',
+    alt: 'Junkyard AI writes a SQLite query ranking queues by failed jobs in the last 24 hours.',
   },
 ];
 
 function ProductCard({ card }: { card: typeof cards[number] }) {
+  const image = `/captures/${card.capture}.webp`;
+
   return (
-    <article className="product-stack-copy">
-      <p className="product-stack-label">{card.label}</p>
-      <h3>{card.title}</h3>
-      <p>{card.description}</p>
-      <a href={card.href}>{card.action} <span aria-hidden="true">→</span></a>
+    <article className="product-stack-example">
+      <a href={image} target="_blank" rel="noopener" aria-label={`View full screenshot: ${card.title} (opens in a new tab)`}>
+        <img src={image} alt={card.alt} width="2560" height="1440" loading="lazy" decoding="async" />
+        <div className="product-stack-caption">
+          <h3>{card.title}</h3>
+          <span aria-hidden="true">View full size ↗</span>
+        </div>
+      </a>
     </article>
   );
 }
 
 export default function ProductStack({ animated = false }: { animated?: boolean }) {
   if (!animated) {
-    return <div className="product-stack-static">{cards.map(card => <ProductCard key={card.label} card={card} />)}</div>;
+    return <div className="product-stack-static">{cards.map(card => <ProductCard key={card.capture} card={card} />)}</div>;
   }
 
   return (
@@ -59,7 +56,7 @@ export default function ProductStack({ animated = false }: { animated?: boolean 
       holdDistance={330}
     >
       {cards.map(card => (
-        <ScrollStackItem key={card.label}>
+        <ScrollStackItem key={card.capture} itemClassName="product-stack-panel">
           <ProductCard card={card} />
         </ScrollStackItem>
       ))}

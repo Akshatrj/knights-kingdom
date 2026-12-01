@@ -3,6 +3,7 @@
 const reveal = document.querySelector<HTMLElement>('[data-preview-reveal]');
 const stage = reveal?.querySelector<HTMLElement>('[data-preview-stage]');
 const header = document.querySelector<HTMLElement>('.site-header');
+const productStory = document.querySelector<HTMLElement>('#product-story');
 
 function ease(x: number) {
   return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
@@ -18,6 +19,11 @@ if (reveal && stage) {
 
   const measure = () => {
     frame = 0;
+    if (header && productStory) {
+      const story = productStory.getBoundingClientRect();
+      const headerBottom = header.getBoundingClientRect().bottom;
+      header.toggleAttribute('data-over-product-story', story.top <= headerBottom + 1 && story.bottom > headerBottom);
+    }
     if (preference.matches) return;
     const rect = reveal.getBoundingClientRect();
     const top = header?.offsetHeight ?? 0;
@@ -32,26 +38,29 @@ if (reveal && stage) {
   };
 
   const onScroll = () => {
-    if (!frame && !preference.matches) frame = requestAnimationFrame(measure);
+    if (!frame) frame = requestAnimationFrame(measure);
   };
 
   const updateHeader = () => {
-    reveal.style.setProperty('--preview-header', `${header?.offsetHeight ?? 0}px`);
+    const height = `${header?.offsetHeight ?? 0}px`;
+    reveal.style.setProperty('--preview-header', height);
+    if (header) productStory?.style.setProperty('--product-story-header', height);
     onScroll();
   };
 
   const configure = () => {
+    updateHeader();
     if (preference.matches) {
       delete reveal.dataset.scrollReady;
       header?.removeAttribute('data-preview-theater');
       return;
     }
-    updateHeader();
     reveal.dataset.scrollReady = '';
-    onScroll();
   };
 
-  if (header) new ResizeObserver(updateHeader).observe(header);
+  const layout = new ResizeObserver(updateHeader);
+  if (header) layout.observe(header);
+  if (productStory) layout.observe(productStory);
   window.addEventListener('scroll', onScroll, { passive: true });
   window.addEventListener('resize', updateHeader);
   preference.addEventListener('change', configure);

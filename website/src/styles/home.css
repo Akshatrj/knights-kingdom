@@ -1,3 +1,7 @@
+body:has(.home-page) {
+  --home-product-story-background: #13201c;
+}
+
 .home-page {
   --home-paper: #f1eee7;
   --home-ink: #1d292e;
@@ -20,6 +24,10 @@ body:has(.home-page) :is(.header-inner, .footer-grid) {
 body:has(.home-page) .site-header {
   background: rgb(22 38 54 / 96%);
   border-color: #ffffff1c;
+}
+
+body:has(.home-page) .site-header[data-over-product-story] {
+  background-color: var(--home-product-story-background);
 }
 
 body:has(.home-page) .nav-link {
