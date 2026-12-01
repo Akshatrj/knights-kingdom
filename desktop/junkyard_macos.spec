@@ -58,6 +58,6 @@ coll = COLLECT(
 app = BUNDLE(
     coll,
     name="Junkyard Command Center.app",
-    icon=str(ROOT / "dashboard" / "logo.png"),
+    icon=str(ROOT / "dashboard" / "logo.icns"),
     bundle_identifier="com.junkyard.edge.commandcenter",
 )
