@@ -29,7 +29,7 @@ const active = normalize(currentPath);
           href={item.href}
           aria-current={active === item.href ? 'page' : undefined}
         >
-          {item.label}
+          <span class="nav-link-label">{item.label}</span>
         </a>
       ))}
       <a
@@ -38,8 +38,11 @@ const active = normalize(currentPath);
         target="_blank"
         rel="noopener noreferrer"
       >
-        GitHub
+        <span class="nav-link-label">GitHub</span>
       </a>
+      <span class="nav-indicator" aria-hidden="true"></span>
     </nav>
   </div>
 </header>
+
+<script src="../scripts/nav-indicator.ts"></script>

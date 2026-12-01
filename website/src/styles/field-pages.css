@@ -22,11 +22,6 @@ body:has(.field-download) .nav-link {
   color: #d8dee0;
 }
 
-body:has(.field-download) .nav-link[aria-current="page"] {
-  color: #fffaf1;
-  border-color: #eee4d3;
-}
-
 body:has(.field-download) :is(.header-inner, .footer-grid),
 .field-container {
   width: 100%;
