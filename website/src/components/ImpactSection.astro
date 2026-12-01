@@ -1,0 +1,99 @@
+---
+import '../styles/field-pages.css';
+
+const research = [
+  {
+    title: 'Junkyard Computing',
+    attribution: 'UC San Diego · ASPLOS 2023',
+    finding: 'The researchers built a cloudlet from reused Pixel 3a phones and evaluated the carbon tradeoffs of running microservices on it.',
+    url: 'https://cseweb.ucsd.edu/~ppannuto/pubs/switzer2023junkyardcloud.pdf',
+    link: 'Read the paper',
+  },
+  {
+    title: 'A cloudlet made from retired phones',
+    attribution: 'University of Tartu and collaborators · 2025',
+    finding: 'Four reused smartphones became a prototype for small-scale workloads such as sensor data processing. The study explored practical applications and limitations of repurposing devices.',
+    url: 'https://doi.org/10.1109/MPRV.2025.3541558',
+    link: 'Read the study',
+  },
+  {
+    title: 'Keeping phones in service longer',
+    attribution: 'European Commission Joint Research Centre · 2021',
+    finding: 'A life-cycle model estimated that moving from a two-year to a three-year replacement cycle could reduce a smartphone’s carbon footprint by 23–30%, depending on whether repair was needed.',
+    url: 'https://publications.jrc.ec.europa.eu/repository/handle/JRC124077',
+    link: 'See the life-cycle analysis',
+  },
+];
+---
+
+<section class="field-page home-impact" id="impact" aria-labelledby="impact-title">
+  <header class="field-container home-impact-intro">
+    <div>
+      <p class="field-eyebrow">Impact</p>
+      <h2 id="impact-title">More life <em>from the hardware you own.</em></h2>
+    </div>
+    <div class="impact-stat">
+      <span>70–85%</span>
+      <p>Share of a smartphone’s lifetime carbon footprint attributed to manufacturing in the research cited by <a href={research[0].url}>Junkyard Computing</a>.</p>
+    </div>
+  </header>
+
+  <section class="field-container" aria-labelledby="lifespan-title">
+    <div class="field-panel impact-lab" data-lifespan-model>
+      <div class="impact-controls">
+        <h3 id="lifespan-title">What changes if a phone lasts longer?</h3>
+        <p>Spread the same manufacturing footprint over more years of use.</p>
+        <fieldset data-lifespan-controls hidden>
+          <legend class="field-visually-hidden">Phone lifespan assumptions</legend>
+          <div class="impact-slider">
+            <label for="baseline-years">Original lifespan</label>
+            <output for="baseline-years" data-baseline-label>3 years</output>
+            <input id="baseline-years" type="range" min="1" max="8" step="1" value="3">
+          </div>
+          <div class="impact-slider">
+            <label for="extra-years">Years of additional use</label>
+            <output for="extra-years" data-extra-label>3 years</output>
+            <input id="extra-years" type="range" min="0" max="8" step="1" value="3">
+          </div>
+        </fieldset>
+      </div>
+      <figure class="impact-chart">
+        <figcaption>Manufacturing footprint per year <span>Relative to original lifespan</span></figcaption>
+        <div class="impact-bar">
+          <div><span>Original use</span><strong>100%</strong></div>
+          <div class="impact-bar-track" aria-hidden="true"><i></i></div>
+        </div>
+        <div class="impact-bar impact-bar-extended">
+          <div><span>With additional use</span><strong data-lifespan-percent>50%</strong></div>
+          <div class="impact-bar-track" aria-hidden="true"><i data-lifespan-bar></i></div>
+        </div>
+        <p class="impact-result" role="status" data-lifespan-result>6 years total · 50% less manufacturing footprint per year</p>
+        <p class="impact-method">Illustrative calculation. It divides the same upfront footprint by years in service and excludes repairs, electricity, and disposal.</p>
+      </figure>
+    </div>
+  </section>
+
+  <div class="field-container field-research">
+    <section aria-labelledby="research-title">
+      <h3 id="research-title">What researchers tested</h3>
+      <div class="field-stack">
+        {research.map(({ title, attribution, finding, url, link }) => (
+          <details class="field-disclosure">
+            <summary><span>{title}<small>{attribution}</small></span></summary>
+            <div class="field-disclosure-body">
+              <p>{finding}</p>
+              <a href={url}>{link} <span aria-hidden="true">↗</span></a>
+            </div>
+          </details>
+        ))}
+      </div>
+    </section>
+    <aside class="field-panel impact-scope">
+      <h3>What Junkyard has verified</h3>
+      <p>The published v0.1.0 release covers the Apple silicon app and simulation workflows. See the evidence log for hardware status and how Flight Recorder labels each run.</p>
+      <a href="/docs/evidence/">Open the evidence log <span aria-hidden="true">→</span></a>
+    </aside>
+  </div>
+</section>
+
+<script src="../scripts/impact.ts"></script>

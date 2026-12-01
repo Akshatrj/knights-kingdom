@@ -1,0 +1,20 @@
+---
+import DocsLayout from '../../layouts/DocsLayout.astro';
+import { docsPages, renderDoc } from '../../docs';
+import type { GetStaticPaths, InferGetStaticPropsType } from 'astro';
+
+export const getStaticPaths = (() =>
+  docsPages.filter(page => page.slug).map(page => ({
+    params: { slug: page.slug },
+    props: { page },
+  }))
+) satisfies GetStaticPaths;
+
+type Props = InferGetStaticPropsType<typeof getStaticPaths>;
+const { page } = Astro.props;
+const { headings, html } = renderDoc(page);
+---
+
+<DocsLayout slug={page.slug} headings={headings}>
+  <div class="docs-prose" set:html={html} />
+</DocsLayout>

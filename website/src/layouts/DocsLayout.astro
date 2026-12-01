@@ -1,0 +1,86 @@
+---
+import BaseLayout from './BaseLayout.astro';
+import DocsNav from '../components/DocsNav.astro';
+import DocsToc from '../components/DocsToc.astro';
+import { docsHref, docsPages, sourceHref, type DocHeading } from '../docs';
+import '../styles/docs.css';
+
+interface Props {
+  slug: string;
+  headings: DocHeading[];
+}
+const { slug, headings } = Astro.props;
+const index = docsPages.findIndex(page => page.slug === slug);
+const page = docsPages[index];
+const previous = docsPages[index - 1];
+const next = docsPages[index + 1];
+---
+
+<BaseLayout title={`${slug ? page.title + ' | ' : ''}Junkyard AI Documentation`} description={page.description}>
+  <header slot="header" class="docs-header">
+    <a class="docs-skip-link" href="#docs-content">Skip to content</a>
+    <div class="docs-header-inner">
+      <div class="docs-header-brand">
+        <a href="/" class="docs-wordmark">
+          <img src="/logo.png" alt="" width="28" height="28" />
+          <span>Junkyard AI</span>
+        </a>
+        <a href="/docs" class="docs-header-index">Docs</a>
+      </div>
+      <a href="/download" class="docs-header-download">Download <span aria-hidden="true">↗</span></a>
+    </div>
+    <details class="docs-mobile-nav">
+      <summary>Browse documentation</summary>
+      <div class="docs-mobile-panel"><DocsNav activeSlug={slug} /></div>
+    </details>
+  </header>
+  <div class="docs-shell">
+    <div class="docs-frame">
+      <aside class="docs-sidebar"><DocsNav activeSlug={slug} /></aside>
+      <article class="docs-article" id="docs-content" tabindex="-1" data-docs-content>
+        <header class="docs-title">
+          {slug && (
+            <nav aria-label="Breadcrumb" class="docs-breadcrumb">
+              <a href="/docs">Documentation</a>
+              <span aria-hidden="true">/</span>
+              <span aria-current="page">{page.title}</span>
+            </nav>
+          )}
+          <h1>{slug ? page.title : 'Documentation'}</h1>
+          <p>{page.description}</p>
+        </header>
+        {headings.length > 1 && (
+          <details class="docs-mobile-toc">
+            <summary>On this page</summary>
+            <DocsToc headings={headings} />
+          </details>
+        )}
+        <slot />
+        {page.source && (
+          <a class="docs-source" href={sourceHref(page.source)}>View source on GitHub <span aria-hidden="true">↗</span></a>
+        )}
+        <nav class="docs-pager" aria-label="Guide navigation">
+          {previous && (
+            <a href={docsHref(previous.slug)} rel="prev">
+              <small><span aria-hidden="true">←</span> Previous</small>
+              <strong>{previous.title}</strong>
+            </a>
+          )}
+          {next && (
+            <a href={docsHref(next.slug)} rel="next">
+              <small>Next <span aria-hidden="true">→</span></small>
+              <strong>{next.title}</strong>
+            </a>
+          )}
+        </nav>
+      </article>
+      <aside class="docs-right">
+        {headings.length > 1 && <><p>On this page</p><DocsToc headings={headings} /></>}
+      </aside>
+    </div>
+  </div>
+</BaseLayout>
+
+<script>
+  import '../scripts/docs';
+</script>

@@ -4,108 +4,122 @@ import GatekeeperGuide from '../components/GatekeeperGuide.astro';
 import {
   DMG_FILENAME,
   RELEASES_PAGE_URL,
-  SHA256_FILENAME,
   STATIC_DMG_URL,
   STATIC_SHA256_URL,
 } from '../scripts/download-helpers';
+import '../styles/field-pages.css';
+
+const platforms = [
+  { id: 'mac', title: 'macOS' },
+  { id: 'windows', title: 'Windows' },
+];
 ---
 
 <BaseLayout
-  title="Download — Junkyard Edge AI"
-  description="Download Junkyard Command Center for macOS Apple Silicon (arm64), verify SHA-256 checksums, and review Gatekeeper instructions."
+  title="Download — Junkyard AI"
+  description="Download Junkyard Command Center for Apple silicon, verify the installer, and set up your first launch."
 >
-  <section class="section">
-    <div class="container">
-      <h1>Download Junkyard Command Center</h1>
-      <p class="section-subtitle" id="os-detection-note">
-        Showing all platforms. Choose your architecture carefully below.
-      </p>
-
-      <div class="release-meta-bar" aria-live="polite">
-        <span class="badge badge-accent mono" id="release-version" hidden></span>
-        <span class="badge mono" id="release-size" hidden></span>
-        <a
-          id="release-notes-link"
-          href={RELEASES_PAGE_URL}
-          target="_blank"
-          rel="noopener noreferrer"
-          hidden
-        >
-          View release notes on GitHub
-        </a>
+  <div class="field-page field-download">
+    <section class="field-hero" aria-labelledby="download-title">
+      <div class="field-container field-hero-layout">
+        <div>
+          <p class="field-eyebrow">Download</p>
+          <h1 id="download-title">Junkyard, <em>on your Mac.</em></h1>
+        </div>
+        <p class="field-intro">Get Command Center to connect an Android phone, choose a model, and manage local inference.</p>
       </div>
+    </section>
 
-      <div id="os-sections" class="os-sections">
-        <article class="card os-card" id="os-mac">
-          <div class="os-card-header">
-            <h2>macOS</h2>
-            <span class="badge">Apple Silicon available</span>
-          </div>
-          <p>
-            Select the build matching your Mac processor. Browser user agents report Intel on all Macs, so verify your chip in <strong>Apple menu → About This Mac</strong>.
-          </p>
-          <div class="cta-row os-actions">
-            <a class="btn btn-primary" href={STATIC_DMG_URL}>
-              macOS (Apple Silicon / M1–M4)
-            </a>
+    <div class="field-container field-workspace">
+      <section class="field-panel download-platforms" aria-labelledby="platforms-title">
+        <div class="field-panel-heading">
+          <h2 id="platforms-title">Choose your platform</h2>
+          <a href={RELEASES_PAGE_URL}>All releases <span aria-hidden="true">↗</span></a>
+        </div>
+        <div class="platform-tabs" role="tablist" aria-label="Platform" data-platform-tabs hidden>
+          {platforms.map(({ id, title }) => (
             <button
-              class="btn btn-disabled"
               type="button"
-              disabled
-              aria-disabled="true"
-            >
-              macOS (Intel) — Coming soon
-            </button>
-          </div>
+              role="tab"
+              id={`tab-${id}`}
+              data-platform={id}
+              aria-controls={`platform-${id}`}
+              aria-selected={id === 'mac' ? 'true' : 'false'}
+              tabindex={id === 'mac' ? 0 : -1}
+            >{title}</button>
+          ))}
+        </div>
 
-          <div class="checksum-panel">
-            <div class="checksum-row">
-              <span class="checksum-label">SHA-256 ({DMG_FILENAME}):</span>
-              <code class="checksum-value mono" id="release-checksum">Checking release notes…</code>
+        <div class="platform-card" id="platform-mac">
+          <div class="platform-package">
+            <div class="platform-mark" aria-hidden="true">
+              <svg viewBox="0 0 32 32" width="30" height="30" fill="none" stroke="currentColor" stroke-width="1.5">
+                <rect x="6" y="5" width="20" height="16" rx="2" />
+                <path d="M3 24h26l-2 3H5l-2-3Z" stroke-linejoin="round" />
+              </svg>
             </div>
-            <div class="checksum-actions">
-              <a class="btn btn-secondary" href={STATIC_SHA256_URL}>
-                Download {SHA256_FILENAME}
-              </a>
+            <div>
+              <h3>Command Center for macOS</h3>
+              <p class="platform-meta">
+                Apple silicon · DMG<span id="release-version" hidden></span><span id="release-size" hidden></span>
+              </p>
             </div>
           </div>
-        </article>
+          <a class="field-button" href={STATIC_DMG_URL}>Download for Apple silicon <span aria-hidden="true">↓</span></a>
+          <p class="platform-hint">GitHub sign-in with access to the Kingdom repository is required.</p>
+          <p class="platform-hint">The installer requires Apple silicon. Check your chip under <strong>Apple menu → About This Mac</strong>.</p>
+        </div>
 
-        <article class="card os-card" id="os-windows">
-          <div class="os-card-header">
-            <h2>Windows</h2>
-            <span class="badge">Coming soon</span>
-          </div>
-          <p>No Windows build is available yet.</p>
-          <div class="cta-row os-actions">
-            <button class="btn btn-disabled" type="button" disabled aria-disabled="true">
-              Windows — Coming soon
-            </button>
-          </div>
-        </article>
+        <div class="platform-card" id="platform-windows">
+          <h3>Command Center for Windows</h3>
+          <p>A packaged Windows build is not available yet.</p>
+          <a href="/docs/">Browse the docs <span aria-hidden="true">→</span></a>
+        </div>
+      </section>
 
-        <article class="card os-card" id="os-linux">
-          <div class="os-card-header">
-            <h2>Linux</h2>
-            <span class="badge">Coming soon</span>
+      <div class="field-stack">
+        <GatekeeperGuide />
+        <details class="field-disclosure" id="verify-installer">
+          <summary>Verify the installer</summary>
+          <div class="field-disclosure-body">
+            <p>Compare the SHA-256 of <code>{DMG_FILENAME}</code> with its published checksum.</p>
+            <div class="field-link-row">
+              <a href={STATIC_SHA256_URL}>Download checksum file <span aria-hidden="true">↗</span></a>
+            </div>
+            <div class="installer-check" data-installer-check hidden>
+              <label for="installer-file">Installer file</label>
+              <input id="installer-file" type="file" accept=".dmg">
+              <label for="installer-checksum">Published checksum</label>
+              <input id="installer-checksum" type="text" spellcheck="false" autocomplete="off" placeholder="Paste the hash or checksum file contents">
+              <button type="button" class="field-button field-button-outline" id="installer-verify">Check SHA-256</button>
+              <p class="verify-status" id="installer-status" role="status">Your browser checks the file locally.</p>
+            </div>
+            <details class="field-nested">
+              <summary>Check in Terminal</summary>
+              <div>
+                <pre><code>shasum -a 256 "{DMG_FILENAME}"</code></pre>
+                <p>Run this in the folder containing the DMG and compare the result with the checksum file.</p>
+              </div>
+            </details>
           </div>
-          <p>No Linux desktop package is available yet. You can run the Python CLI/dashboard from source on GitHub.</p>
-          <div class="cta-row os-actions">
-            <button class="btn btn-disabled" type="button" disabled aria-disabled="true">
-              Linux — Coming soon
-            </button>
+        </details>
+        <details class="field-disclosure" id="release-notes-wrap">
+          <summary>Release notes</summary>
+          <div class="field-disclosure-body">
+            <div id="release-notes-body"></div>
+            <a id="release-notes-link" href={RELEASES_PAGE_URL}>View on GitHub <span aria-hidden="true">↗</span></a>
           </div>
-        </article>
+        </details>
       </div>
-
-      <details class="card release-notes-wrap" id="release-notes-wrap" hidden>
-        <summary>Release notes</summary>
-        <div id="release-notes-body" class="release-notes-body"></div>
-      </details>
     </div>
-  </section>
-
-  <GatekeeperGuide />
+    <section class="field-container field-next" aria-labelledby="download-next">
+      <div>
+        <h2 id="download-next">Ready to connect a phone?</h2>
+        <p>Follow the setup from USB debugging to your first question.</p>
+      </div>
+      <a class="field-button field-button-outline" href="/docs/">Open the docs <span aria-hidden="true">→</span></a>
+    </section>
+  </div>
 
   <script src="../scripts/download.ts"></script>
 </BaseLayout>

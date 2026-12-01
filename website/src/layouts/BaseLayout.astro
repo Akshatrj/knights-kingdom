@@ -21,7 +21,7 @@ const { title, description } = Astro.props;
     <link rel="icon" type="image/png" href="/logo.png" />
   </head>
   <body>
-    <Header currentPath={Astro.url.pathname} />
+    <slot name="header"><Header currentPath={Astro.url.pathname} /></slot>
     <main>
       <slot />
     </main>

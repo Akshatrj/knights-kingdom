@@ -1,0 +1,170 @@
+.home-hero {
+  position: relative;
+  isolation: isolate;
+  overflow: clip;
+  background: linear-gradient(155deg, #22384e, #597b94 68%, #526a7c);
+  color: #fffaf1;
+}
+
+.home-atmosphere {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  pointer-events: none;
+  background: url("/junkyard-clouds.jpg") center / cover;
+}
+
+.home-cloud-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+}
+
+.home-atmosphere[data-ready] .home-cloud-canvas {
+  opacity: 1;
+}
+
+.home-atmosphere::after {
+  position: absolute;
+  inset: 0;
+  content: "";
+  background:
+    linear-gradient(102deg, #15283b88, #1b2e3d42 64%, #172b3f18),
+    linear-gradient(180deg, #0f21348c, transparent 63%, #203649e0);
+}
+
+.home-preview {
+  overflow: hidden;
+  margin: 0;
+  padding: clamp(5px, 1vw, 12px);
+  border: 1px solid #e3edf5a0;
+  border-radius: clamp(11px, 1.55vw, 22px);
+  background: rgb(27 44 57 / 76%);
+  box-shadow: 0 24px 64px #1525356b;
+}
+
+.home-preview figcaption {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 2px 14px;
+  padding: 1px 5px 8px;
+  color: #f8f4eb;
+  font-size: clamp(0.71rem, 1.3vw, 0.9rem);
+  font-weight: 650;
+}
+
+.home-preview-status {
+  color: #dee2dc;
+  font-weight: 400;
+}
+
+.home-preview img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: clamp(6px, 0.85vw, 12px);
+  background: #08090a;
+}
+
+/* The frame expands over a pinned stage as in Hyperblur's Hero Scroll Expand. */
+.home-reveal {
+  --preview-progress: 0;
+  --preview-header: var(--home-anchor);
+  --preview-stage-height: max(260px, calc(100svh - var(--preview-header)));
+  --preview-travel: clamp(420px, 68svh, 720px);
+  scroll-margin-top: var(--preview-header);
+}
+
+.home-reveal-stage {
+  display: grid;
+  place-items: center;
+}
+
+.home-reveal-stage .home-preview {
+  width: min(88%, 1220px);
+}
+
+.home-reveal[data-scroll-ready] {
+  height: calc(var(--preview-stage-height) + var(--preview-travel));
+}
+
+.home-reveal[data-scroll-ready] .home-reveal-stage {
+  position: sticky;
+  z-index: 1;
+  top: var(--preview-header);
+  height: var(--preview-stage-height);
+  isolation: isolate;
+  container-type: size;
+}
+
+.home-reveal[data-scroll-ready] .home-reveal-stage::before {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: #080a0b;
+  opacity: min(1, calc(var(--preview-progress) * 1.18));
+  content: "";
+}
+
+body:has(.home-page) .site-header[data-preview-theater] {
+  background-color: #0b1013;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  body:has(.home-page) .site-header {
+    transition: background-color 230ms ease;
+  }
+}
+
+.home-reveal[data-scroll-ready] .home-preview {
+  --preview-rim: calc((1 - var(--preview-progress)) * 1px);
+  --preview-start-width: min(76cqw, 1140px, calc((100cqh - 64px) * 16 / 9));
+  --preview-start-height: calc(var(--preview-start-width) * 9 / 16 + 54px);
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  width: calc((1 - var(--preview-progress)) * var(--preview-start-width) + var(--preview-progress) * 100cqw);
+  height: calc((1 - var(--preview-progress)) * var(--preview-start-height) + var(--preview-progress) * 100cqh);
+  padding: calc((1 - var(--preview-progress)) * 12px);
+  border-width: var(--preview-rim);
+  border-color: rgb(227 237 245 / calc((1 - var(--preview-progress)) * 60%));
+  border-radius: calc((1 - var(--preview-progress)) * 18px);
+  background: color-mix(in srgb, #08090a calc(var(--preview-progress) * 100%), #1b2c39);
+  box-shadow:
+    0 28px 75px rgb(8 15 22 / calc(0.44 * (1 - var(--preview-progress)))),
+    0 0 0 6px rgb(234 242 232 / calc(0.07 * (1 - var(--preview-progress))));
+  transform: perspective(1800px)
+    translateY(calc((1 - var(--preview-progress)) * -40px))
+    rotateX(calc((1 - var(--preview-progress)) * 5deg));
+}
+
+.home-reveal[data-scroll-ready] .home-preview figcaption {
+  padding: 9px clamp(10px, 2vw, 28px);
+  border-bottom: 1px solid rgb(239 245 239 / calc(var(--preview-progress) * 7%));
+}
+
+.home-reveal[data-scroll-ready] .home-preview img {
+  min-height: 0;
+  height: 100%;
+  object-fit: contain;
+  border-radius: calc((1 - var(--preview-progress)) * 9px);
+}
+
+@media (max-width: 760px) {
+  .home-reveal {
+    --preview-stage-height: min(425px, calc(63vw + 50px), calc(100svh - var(--preview-header)));
+    --preview-travel: clamp(220px, 56vw, 360px);
+  }
+
+  .home-reveal[data-scroll-ready] .home-preview {
+    --preview-start-width: calc(100cqw - 44px);
+    --preview-start-height: min(100cqh, calc(var(--preview-start-width) * 9 / 16 + 56px));
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .home-motion-toggle { display: none; }
+}

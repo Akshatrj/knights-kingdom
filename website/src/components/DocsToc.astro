@@ -1,0 +1,18 @@
+---
+import type { DocHeading } from '../docs';
+
+interface Props { headings: DocHeading[] }
+const { headings } = Astro.props;
+---
+<nav class="docs-toc" aria-label="On this page" data-docs-toc>
+  <div class="docs-toc-track">
+    <span class="docs-toc-progress" data-docs-progress aria-hidden="true"></span>
+    <ul>
+      {headings.map(({ id, title, depth }) => (
+        <li class:list={[{ 'docs-toc-child': depth === 3 }]}>
+          <a href={`#${id}`} data-docs-heading={id}>{title}</a>
+        </li>
+      ))}
+    </ul>
+  </div>
+</nav>

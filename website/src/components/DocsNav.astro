@@ -1,0 +1,32 @@
+---
+import { docsGroups, docsHref } from '../docs';
+
+interface Props { activeSlug: string }
+const { activeSlug } = Astro.props;
+---
+<div class="docs-navigation" data-docs-navigation>
+  <label class="docs-search" data-docs-search-label hidden>
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
+      <circle cx="11" cy="11" r="6.5" /><path d="m16 16 4 4" />
+    </svg>
+    <span class="docs-sr-only">Search documentation</span>
+    <input type="search" placeholder="Search docs" data-docs-search />
+  </label>
+  <nav aria-label="Documentation">
+    {docsGroups.map(group => (
+      <section class="docs-nav-group" data-docs-group>
+        <h2>{group.label}</h2>
+        <ul>
+          {group.pages.map(page => (
+            <li data-docs-item={`${page.title} ${page.description}`}>
+              <a href={docsHref(page.slug)} aria-current={page.slug === activeSlug ? 'page' : undefined}>
+                {page.title}
+              </a>
+            </li>
+          ))}
+        </ul>
+      </section>
+    ))}
+    <p class="docs-search-empty" role="status" data-docs-empty hidden>No guides match your search.</p>
+  </nav>
+</div>

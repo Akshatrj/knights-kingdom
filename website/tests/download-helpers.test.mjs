@@ -29,12 +29,14 @@ test('detectOS broadly classifies Mac, Windows, Linux, and unknown UAs', () => {
   assert.equal(detectOS(''), 'unknown');
 });
 
-test('extractSha256 parses 64-char hex digest from release notes body', () => {
+test('extractSha256 accepts a bare digest or shasum output', () => {
   const digest = 'A'.repeat(64);
   assert.equal(
-    extractSha256(`Release notes\nSHA-256: ${digest}\nThanks!`),
+    extractSha256(`${digest}  ${DMG_FILENAME}\n`),
     'a'.repeat(64),
   );
+  assert.equal(extractSha256(digest), 'a'.repeat(64));
+  assert.equal(extractSha256(digest + '0'), null);
   assert.equal(extractSha256('No checksum here'), null);
   assert.equal(extractSha256(null), null);
 });
@@ -54,7 +56,7 @@ test('parseRelease handles valid release, pre-releases, and untrusted html_url',
     body: `SHA-256: ${hash}`,
     prerelease: false,
     draft: false,
-    assets: [{ name: DMG_FILENAME, size: 18525971 }],
+    assets: [{ name: DMG_FILENAME, size: 18525971, digest: `sha256:${hash.toUpperCase()}` }],
   });
 
   assert.deepEqual(valid, {
@@ -73,7 +75,8 @@ test('parseRelease handles valid release, pre-releases, and untrusted html_url',
   const sanitizedUrl = parseRelease({
     tag_name: 'v0.1.0',
     html_url: 'https://evil.example.com/phish',
-    body: 'No hash',
+    body: `SHA-256: ${hash}`,
+    assets: [{ name: DMG_FILENAME, size: 18525971, digest: 'sha256:invalid' }],
   });
   assert.equal(sanitizedUrl?.htmlUrl, RELEASES_PAGE_URL);
   assert.equal(sanitizedUrl?.sha256, null);

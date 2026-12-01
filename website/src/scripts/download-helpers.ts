@@ -14,6 +14,7 @@ export interface ReleaseAsset {
   name: string;
   size: number;
   browser_download_url?: string;
+  digest?: string;
 }
 
 export interface GitHubReleaseResponse {
@@ -52,12 +53,9 @@ export function detectOS(userAgent: string): DetectedOS {
   return 'unknown';
 }
 
-/**
- * Extracts a 64-character hex SHA-256 digest from plain-text release notes.
- */
-export function extractSha256(releaseBody: string | null | undefined): string | null {
-  if (!releaseBody) return null;
-  const match = releaseBody.match(/\b([a-fA-F0-9]{64})\b/);
+/** Accepts a SHA-256 digest or the first field of a shasum checksum file. */
+export function extractSha256(value: string | null | undefined): string | null {
+  const match = value?.match(/^\s*([a-fA-F0-9]{64})(?=\s|$)/);
   return match ? match[1].toLowerCase() : null;
 }
 
@@ -95,7 +93,10 @@ export function parseRelease(data: unknown): ParsedRelease | null {
     dmgAsset && typeof dmgAsset.size === 'number' && dmgAsset.size > 0 ? dmgAsset.size : null;
 
   const body = typeof rel.body === 'string' ? rel.body : '';
-  const sha256 = extractSha256(body);
+  const digest = dmgAsset?.digest;
+  const sha256 = typeof digest === "string" && /^sha256:[a-fA-F0-9]{64}$/.test(digest)
+    ? digest.slice(7).toLowerCase()
+    : null;
 
   return {
     tagName: rel.tag_name.trim(),

@@ -1,33 +1,12 @@
----
----
-
-<section class="section" id="gatekeeper-guide">
-  <div class="container">
-    <h2 class="section-title">Opening an unsigned macOS app (Sequoia 15 and later)</h2>
-    <p class="section-subtitle">
-      The <code>v0.1.0</code> macOS bundle is ad-hoc signed and not Apple-notarized. macOS Gatekeeper will block the first launch until you approve it in System Settings.
-    </p>
-
-    <div class="card">
-      <ol class="steps-list">
-        <li>
-          Double-click <strong>Junkyard Command Center</strong>. You will see a warning that it cannot be verified, with only <strong>Done</strong> and <strong>Move to Trash</strong> options — click <strong>Done</strong>.
-        </li>
-        <li>
-          Open <strong>System Settings → Privacy &amp; Security</strong>, then scroll down to the <strong>Security</strong> section near the bottom.
-        </li>
-        <li>
-          You will see a message like <em>"'Junkyard Command Center' was blocked to protect your Mac."</em> Click <strong>Open Anyway</strong>, then confirm again and enter your password when prompted.
-        </li>
-      </ol>
-
-      <div class="terminal-alt">
-        <h3>Terminal alternative</h3>
-        <pre class="code-block"><code>xattr -cr "/Applications/Junkyard Command Center.app"</code></pre>
-        <p class="muted-small">
-          This removes the quarantine flag that macOS attaches to files downloaded from the internet.
-        </p>
-      </div>
-    </div>
+<details class="field-disclosure" id="gatekeeper-guide">
+  <summary>Open the app for the first time</summary>
+  <div class="field-disclosure-body">
+    <p>The macOS bundle is ad-hoc signed. If macOS blocks the first launch, approve the app you downloaded from the project’s releases.</p>
+    <ol class="field-steps">
+      <li>Open <strong>Junkyard Command Center</strong>. If you get a verification warning, choose <strong>Done</strong>.</li>
+      <li>Go to <strong>System Settings → Privacy &amp; Security</strong> and find the notice about Command Center.</li>
+      <li>Choose <strong>Open Anyway</strong>, then confirm when macOS prompts you.</li>
+    </ol>
+    <a href="/docs/macos/">Read the macOS guide <span aria-hidden="true">→</span></a>
   </div>
-</section>
+</details>

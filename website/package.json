@@ -14,13 +14,19 @@
     "test": "node --test tests/*.test.mjs"
   },
   "dependencies": {
+    "@astrojs/react": "7.1.9",
     "astro": "7.4.13",
     "dompurify": "3.5.0",
-    "marked": "18.4.0"
+    "marked": "18.4.0",
+    "motion": "14.14.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
   },
   "devDependencies": {
     "@astrojs/check": "0.9.12",
     "@types/dompurify": "3.0.5",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
     "typescript": "6.0.3"
   }
 }
