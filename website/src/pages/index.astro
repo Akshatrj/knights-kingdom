@@ -1,0 +1,75 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+---
+
+<BaseLayout
+  title="Junkyard Edge AI — Local AI Inference on Repurposed Android Phones"
+  description="Turn an unrooted Android phone into a private, CPU-first language-model server with a macOS Command Center desktop app."
+>
+  <section class="hero">
+    <div class="container">
+      <span class="hero-eyebrow">v0.1.0 · macOS Apple Silicon (arm64)</span>
+      <h1>Turn USB-connected Android phones into a local AI inference server.</h1>
+      <p class="hero-lead">
+        Junkyard Edge AI is a desktop Command Center and local runtime that turns an unrooted smartphone into a private, CPU-first language-model server — with no cloud dependency or root required.
+      </p>
+      <div class="cta-row">
+        <a class="btn btn-primary" href="/download">Download for macOS</a>
+        <a class="btn btn-secondary" href="/impact">Why It Matters (Impact)</a>
+        <a
+          class="btn btn-secondary"
+          href="https://github.com/Akshatrj/knights-kingdom"
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          View on GitHub
+        </a>
+      </div>
+    </div>
+  </section>
+
+  <section class="section">
+    <div class="container">
+      <h2 class="section-title">What it does</h2>
+      <p class="section-subtitle">
+        Built around a standard Python runtime, Termux + <code>llama.cpp</code> on Android, and a standalone macOS Command Center.
+      </p>
+
+      <div class="grid-2">
+        <article class="card">
+          <h3>CPU-First Local Inference</h3>
+          <p>
+            Runs quantized GGUF models (targeting Qwen3 1.7B Q4_K_M at 1024 context, 4 threads with 2-thread fallback) on unrooted Android devices via Termux and <code>llama.cpp</code>, with RAM preflight gates before loading larger weights.
+          </p>
+        </article>
+
+        <article class="card">
+          <h3>Authenticated Localhost API</h3>
+          <p>
+            Exposes a localhost-only authenticated API (<code>127.0.0.1:8081</code>) using an API key stored outside Git at <code>~/.config/junkyard-edge/api-key</code> with proxies and credential forwarding disabled.
+          </p>
+        </article>
+
+        <article class="card">
+          <h3>Edge Flight Recorder</h3>
+          <p>
+            Passively logs request metadata and measured timings to a private JSONL timeline, keeping simulated runs separate from observed Mac or phone requests and supporting JSON/CSV evidence exports.
+          </p>
+        </article>
+
+        <article class="card">
+          <h3>Edge Auto-Tune &amp; USB Cluster</h3>
+          <p>
+            Compares CPU thread settings (2 vs. 4 threads) on real hardware rather than guessing, and provisions USB-connected Android phones over ADB from the macOS Command Center app.
+          </p>
+        </article>
+      </div>
+
+      <div class="callout callout-warn">
+        <p>
+          <strong>Current project status:</strong> The macOS Apple Silicon (<code>arm64</code>) desktop bundle and Mac software/simulation flows are available in <code>v0.1.0</code>. Physical Realme 6 Pro phone inference and multi-phone cluster benchmarks are still being validated on hardware.
+        </p>
+      </div>
+    </div>
+  </section>
+</BaseLayout>
