@@ -36,7 +36,7 @@ body:has(.home-page) .nav-link[aria-current="page"] {
 }
 
 .home-hero :is(a, button):focus-visible,
-.home-final a:focus-visible {
+.home-final :is(a, button):focus-visible {
   outline-color: #fffaf1;
 }
 
@@ -66,6 +66,16 @@ body:has(.home-page) .nav-link[aria-current="page"] {
   display: block;
   color: #e9e1d3;
   font-weight: 400;
+}
+
+.home-hero h1 .shiny-text {
+  display: inline;
+}
+
+@media (prefers-reduced-motion: reduce), (forced-colors: active), (pointer: coarse) {
+  .home-download-spring {
+    transform: none !important;
+  }
 }
 
 .home-lead {
@@ -151,7 +161,8 @@ body:has(.home-page) .nav-link[aria-current="page"] {
 }
 
 #how-it-works,
-#product-reveal {
+#product-reveal,
+#get-started {
   scroll-margin-top: calc(var(--home-anchor) + 16px);
 }
 
@@ -204,17 +215,50 @@ body:has(.home-page) .nav-link[aria-current="page"] {
 }
 
 .home-final {
-  background: #192b3b;
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  padding-block: clamp(84px, 12vw, 164px);
+  background: radial-gradient(ellipse at 72% 25%, #303a35, #162329 56%, #10181c);
   color: #fffaf1;
   border-color: #ffffff1c;
 }
 
+.home-final-motion {
+  position: absolute;
+  inset: 0;
+  opacity: 0.86;
+}
+
+.home-final::after {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  background: radial-gradient(ellipse at center, #10191ae8, #10191a87 54%, #10191a15 100%);
+  pointer-events: none;
+  content: '';
+}
+
 .home-final-layout {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  flex-wrap: wrap;
+  position: relative;
+  z-index: 2;
+  display: grid;
+  justify-items: center;
   gap: 24px;
+  text-align: center;
+  pointer-events: none;
+}
+
+.home-final-layout .cta-row {
+  justify-content: center;
+}
+
+.home-final-layout :is(h2, p, a) {
+  pointer-events: auto;
+}
+
+.home-final h2 {
+  max-width: 22ch;
 }
 
 .home-final p {
@@ -223,12 +267,22 @@ body:has(.home-page) .nav-link[aria-current="page"] {
 }
 
 .home-final .btn-secondary {
-  background: transparent;
+  background: #172325;
   border-color: #a4aeb9;
 }
 
 .home-final .btn-secondary:hover {
   background: #394c5d;
+}
+
+.home-final-toggle {
+  position: absolute;
+  z-index: 2;
+  inset: auto clamp(22px, 6vw, 88px) 12px auto;
+  min-height: 44px;
+  color: #f4efe6;
+  font-size: 0.82rem;
+  text-shadow: 0 1px 4px #10181c;
 }
 
 body:has(.home-page) .site-footer {

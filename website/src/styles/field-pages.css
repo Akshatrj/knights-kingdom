@@ -416,13 +416,14 @@ body:has(.field-download) .footer-note {
 
 .home-impact {
   padding-block-start: clamp(44px, 7vw, 92px);
+  scroll-margin-top: var(--home-anchor, 64px);
 }
 
 .home-impact-intro {
   display: grid;
   grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
-  align-items: end;
-  gap: 24px 40px;
+  align-items: center;
+  gap: clamp(24px, 5vw, 72px);
   margin-bottom: clamp(24px, 5vw, 53px);
 }
 
@@ -436,8 +437,14 @@ body:has(.field-download) .footer-note {
   text-wrap: initial;
 }
 
-.home-impact-intro h2 em {
+.home-impact-intro .scroll-reveal-text {
+  font: inherit;
+}
+
+.home-impact-intro h2 em,
+.home-impact-intro .scroll-reveal-word:nth-child(n + 3) {
   color: var(--field-accent);
+  font-style: italic;
 }
 
 .field-next,
@@ -452,20 +459,49 @@ body:has(.field-download) .footer-note {
   color: var(--field-muted);
 }
 
+.home-impact-intro .impact-stat-panel {
+  width: 100%;
+  border: 1px solid #647268;
+  border-radius: 14px;
+  background: linear-gradient(135deg, #2d4239 0%, #192927 52%, #121d21 100%);
+  box-shadow: 0 15px 32px rgb(24 40 36 / 14%);
+  color: #fbf6e9;
+}
+
 .impact-stat {
-  max-width: 34ch;
-  padding: 12px 0 8px 19px;
-  border-left: 1px solid #7d988f;
+  width: 100%;
+  padding: clamp(25px, 3.8vw, 54px);
+  background-image: repeating-linear-gradient(90deg, transparent 0 23px, #dce9ce12 23px 24px);
+  background-size: 48% 1px;
+  background-position: right 30%;
+  background-repeat: no-repeat;
 }
 
 .impact-stat > span {
-  font: 400 clamp(2.4rem, 4.9vw, 4.55rem)/0.94 var(--field-serif);
+  font: 400 clamp(3.5rem, 7.2vw, 7rem)/0.9 var(--field-serif);
   letter-spacing: -0.055em;
+  white-space: nowrap;
 }
 
 .impact-stat p {
-  margin: 9px 0 0;
-  color: var(--field-muted);
+  max-width: 35ch;
+  margin: 17px 0 0;
+  color: #dce3dc;
+}
+
+.impact-stat a {
+  color: #f2d6a0;
+  text-underline-offset: 3px;
+}
+
+.impact-stat a:focus-visible {
+  outline-color: #f2d6a0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .impact-stat-panel .glare-hover__glare {
+    display: none;
+  }
 }
 
 .impact-lab {
@@ -619,10 +655,6 @@ body:has(.field-download) .footer-note {
   .field-hero h1 {
     width: 100%;
     text-wrap: initial;
-  }
-
-  .impact-stat {
-    padding-block: 1px;
   }
 
   .impact-scope {

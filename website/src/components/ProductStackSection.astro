@@ -1,0 +1,16 @@
+---
+import ProductStack from './ProductStack';
+import '../styles/product-stack.css';
+---
+
+<section class="product-stack-section" id="product-story" aria-labelledby="product-stack-title">
+  <div class="home-container">
+    <h2 id="product-stack-title">What you can do.</h2>
+    <div class="product-stack" data-product-stack>
+      <div data-product-stack-mount hidden></div>
+      <div data-product-stack-fallback><ProductStack /></div>
+    </div>
+  </div>
+</section>
+
+<script src="../scripts/product-stack.tsx"></script>

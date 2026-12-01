@@ -1,4 +1,5 @@
 ---
+import ImpactIntro from './ImpactIntro';
 import '../styles/field-pages.css';
 
 const research = [
@@ -26,16 +27,9 @@ const research = [
 ];
 ---
 
-<section class="field-page home-impact" id="impact" aria-labelledby="impact-title">
-  <header class="field-container home-impact-intro">
-    <div>
-      <p class="field-eyebrow">Impact</p>
-      <h2 id="impact-title">More life <em>from the hardware you own.</em></h2>
-    </div>
-    <div class="impact-stat">
-      <span>70–85%</span>
-      <p>Share of a smartphone’s lifetime carbon footprint attributed to manufacturing in the research cited by <a href={research[0].url}>Junkyard Computing</a>.</p>
-    </div>
+<section class="field-page home-impact" id="impact" aria-labelledby="impact-label">
+  <header class="field-container home-impact-intro" data-impact-intro>
+    <ImpactIntro paperUrl={research[0].url} />
   </header>
 
   <section class="field-container" aria-labelledby="lifespan-title">
@@ -97,3 +91,4 @@ const research = [
 </section>
 
 <script src="../scripts/impact.ts"></script>
+<script src="../scripts/impact-intro.tsx"></script>

@@ -2,31 +2,11 @@
 import BaseLayout from '../layouts/BaseLayout.astro';
 import ImpactSection from '../components/ImpactSection.astro';
 import SetupTimeline from '../components/SetupTimeline.astro';
+import ProductStackSection from '../components/ProductStackSection.astro';
+import HomeDownloadLink from '../components/HomeDownloadLink';
 import '../styles/home.css';
 import '../styles/home-cinematic.css';
 
-const features = [
-  {
-    label: 'Inference',
-    title: 'Give old phones a new job',
-    description: 'Run quantized GGUF models on an unrooted Android phone using Termux and llama.cpp.',
-  },
-  {
-    label: 'API',
-    title: 'Keep requests on localhost',
-    description: 'Connect through an authenticated local API. The key stays outside the project repository.',
-  },
-  {
-    label: 'Flight Recorder',
-    title: 'See how each run performed',
-    description: 'Review latency and device readings, distinguish simulations from hardware runs, and export evidence to JSON or CSV.',
-  },
-  {
-    label: 'Command Center',
-    title: 'Manage phones from your Mac',
-    description: 'Find USB-connected devices, check available memory, and compare CPU thread settings on supported hardware.',
-  },
-];
 ---
 
 <BaseLayout
@@ -38,11 +18,11 @@ const features = [
       <div class="home-atmosphere" data-cloud-scene aria-hidden="true"></div>
       <div class="home-container home-hero-layout">
         <div class="home-hero-copy">
-          <h1 id="home-title">Put your old phone <em>back to work.</em></h1>
+          <h1 id="home-title">Put your old phone <em data-hero-shine>back to work.</em></h1>
           <div class="home-hero-details">
             <p class="home-lead">Turn a spare Android phone into a private AI server you control from your Mac.</p>
             <div class="cta-row">
-              <a class="btn btn-primary" href="/download">Download for macOS <span aria-hidden="true">↗</span></a>
+              <div data-hero-download><HomeDownloadLink /></div>
               <a class="home-hero-link" href="#how-it-works">How it works <span aria-hidden="true">↓</span></a>
             </div>
           </div>
@@ -73,41 +53,30 @@ const features = [
 
     <SetupTimeline />
 
-    <section class="home-section home-features" aria-labelledby="features-title">
-      <div class="home-container home-editorial">
-        <header>
-          <h2 id="features-title">What you can do</h2>
-        </header>
-        <div class="home-feature-grid">
-          {features.map(({ label, title, description }) => (
-            <article class="home-feature">
-              <p class="home-feature-label">{label}</p>
-              <h3>{title}</h3>
-              <p>{description}</p>
-            </article>
-          ))}
-        </div>
-      </div>
-    </section>
+    <ProductStackSection />
 
     <ImpactSection />
 
-    <section class="home-section home-final" aria-labelledby="home-final-title">
+    <section id="get-started" class="home-section home-final" aria-labelledby="home-final-title">
+      <div class="home-final-motion" data-final-motion aria-hidden="true"></div>
       <div class="home-container home-final-layout">
         <div>
           <h2 id="home-final-title">Put a spare phone to work.</h2>
           <p>Get the Command Center for Apple silicon Macs.</p>
         </div>
         <div class="cta-row">
-          <a class="btn btn-primary" href="/download">Download for macOS <span aria-hidden="true">↗</span></a>
+          <HomeDownloadLink />
           <a class="btn btn-secondary" href="/docs/phone/">Connect an Android phone</a>
         </div>
       </div>
+      <button class="home-motion-toggle home-final-toggle" type="button" data-final-toggle hidden>Pause background motion</button>
     </section>
   </div>
 </BaseLayout>
 
 <script>
   import '../scripts/home-cinematic';
+  import '../scripts/home-detail-motion';
+  import '../scripts/home-final-motion';
   import '../scripts/home-reveal';
 </script>
