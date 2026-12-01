@@ -11,16 +11,26 @@
     "build": "astro build",
     "preview": "astro preview",
     "check": "astro check",
-    "test": "node --test tests/*.test.mjs"
+    "test": "node --test tests/*.test.mjs",
+    "sync-docs": "node -e \"const fs=require('fs'),p=require('path');const src=p.resolve('../docs');if(fs.existsSync(src)){fs.mkdirSync('src/data/docs',{recursive:true});for(const f of ['CLUSTER_SCALABILITY.md','EVIDENCE.md','DESKTOP_APP_MACOS.md','ANDROID_SETUP.md','RESEARCH_AND_RISKS.md']){if(fs.existsSync(p.join(src,f)))fs.copyFileSync(p.join(src,f),p.join('src/data/docs',f));}}\""
   },
   "dependencies": {
+    "@astrojs/react": "7.1.9",
     "astro": "7.4.13",
     "dompurify": "3.5.0",
-    "marked": "18.4.0"
+    "gsap": "3.13.0",
+    "marked": "18.4.0",
+    "motion": "14.14.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "three": "0.180.0"
   },
   "devDependencies": {
     "@astrojs/check": "0.9.12",
     "@types/dompurify": "3.0.5",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "@types/three": "0.180.0",
     "typescript": "6.0.3"
   }
 }

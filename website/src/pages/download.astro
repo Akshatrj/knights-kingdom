@@ -22,11 +22,11 @@ import {
       </p>
 
       <div class="release-meta-bar" aria-live="polite">
-        <span class="badge badge-accent mono" id="release-version">v0.1.3</span>
+        <span class="badge badge-accent mono" id="release-version">v0.1.5</span>
         <span class="badge mono" id="release-size">17.8 MB</span>
         <a
           id="release-notes-link"
-          href="https://github.com/Akshatrj/knights-kingdom/releases/tag/v0.1.3"
+          href="https://github.com/Akshatrj/knights-kingdom/releases/tag/v0.1.5"
           target="_blank"
           rel="noopener noreferrer"
         >
@@ -57,10 +57,16 @@ import {
             </button>
           </div>
 
+          <div class="callout callout-warn gatekeeper-inline-note">
+            <p>
+              <strong>First Launch on macOS (Unsigned Build):</strong> Because this <code>v0.1.5</code> bundle is ad-hoc signed rather than Apple-notarized, macOS Gatekeeper may block the first launch. Either approve it under <strong>System Settings → Privacy &amp; Security → Open Anyway</strong>, or run <code>xattr -cr "/Applications/Junkyard Command Center.app"</code>. <a href="#gatekeeper-guide">See full steps</a>.
+            </p>
+          </div>
+
           <div class="checksum-panel">
             <div class="checksum-row">
               <span class="checksum-label">SHA-256 ({DMG_FILENAME}):</span>
-              <code class="checksum-value mono" id="release-checksum">e79c8588536449c968174efb04098af57e20ea69b9cc48d002dccd3bff4db24f</code>
+              <code class="checksum-value mono" id="release-checksum">e8d258fab4a6ce361049ca8160af4fa980f6509a7f49adfa5848dca944be08a1</code>
             </div>
             <div class="checksum-actions">
               <a class="btn btn-secondary" href={STATIC_SHA256_URL}>
@@ -101,9 +107,10 @@ import {
         <summary>Release notes</summary>
         <div id="release-notes-body" class="release-notes-body"></div>
       </details>
-      <article class="card" style="margin-top: 1.5rem;">
-        <h2>What’s New in v0.1.3</h2>
+      <article class="card release-changelog-card">
+        <h2>What’s New in v0.1.5</h2>
         <ul>
+          <li>Fixed <code>/?view=chat</code> 404 routing, safely quoted <code>adb</code> remote paths, and hardened gateway and token validation checks.</li>
           <li>Unified <strong>Junkyard AI</strong> branding across the desktop Command Center and documentation.</li>
           <li>Real-time token-by-token SSE chat streaming with Stop button and full markdown rendering (headings, horizontal rules, nested lists, blockquotes, and code blocks).</li>
           <li>Green connected status dot with blinking animation during active generation.</li>
