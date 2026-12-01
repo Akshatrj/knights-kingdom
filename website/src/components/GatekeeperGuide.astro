@@ -1,0 +1,33 @@
+---
+---
+
+<section class="section" id="gatekeeper-guide">
+  <div class="container">
+    <h2 class="section-title">Opening an unsigned macOS app (Sequoia 15 and later)</h2>
+    <p class="section-subtitle">
+      The <code>v0.1.0</code> macOS bundle is ad-hoc signed and not Apple-notarized. macOS Gatekeeper will block the first launch until you approve it in System Settings.
+    </p>
+
+    <div class="card">
+      <ol class="steps-list">
+        <li>
+          Double-click <strong>Junkyard Command Center</strong>. You will see a warning that it cannot be verified, with only <strong>Done</strong> and <strong>Move to Trash</strong> options — click <strong>Done</strong>.
+        </li>
+        <li>
+          Open <strong>System Settings → Privacy &amp; Security</strong>, then scroll down to the <strong>Security</strong> section near the bottom.
+        </li>
+        <li>
+          You will see a message like <em>"'Junkyard Command Center' was blocked to protect your Mac."</em> Click <strong>Open Anyway</strong>, then confirm again and enter your password when prompted.
+        </li>
+      </ol>
+
+      <div class="terminal-alt">
+        <h3>Terminal alternative</h3>
+        <pre class="code-block"><code>xattr -cr "/Applications/Junkyard Command Center.app"</code></pre>
+        <p class="muted-small">
+          This removes the quarantine flag that macOS attaches to files downloaded from the internet.
+        </p>
+      </div>
+    </div>
+  </div>
+</section>

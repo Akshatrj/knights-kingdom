@@ -361,6 +361,143 @@ pre.code-block {
   color: var(--text-muted);
 }
 
+/* Download page & Gatekeeper guide */
+.release-meta-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 20px;
+}
+
+.os-sections {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.os-card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+
+.os-card-header h2 {
+  margin: 0;
+  font-size: 1.2rem;
+}
+
+.os-actions {
+  margin-top: 16px;
+}
+
+.checksum-panel {
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.checksum-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.checksum-label {
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.checksum-value {
+  display: block;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 10px 12px;
+  font-size: 12.5px;
+  word-break: break-all;
+  color: var(--text);
+}
+
+.release-notes-wrap {
+  margin-top: 20px;
+}
+
+.release-notes-wrap summary {
+  cursor: pointer;
+  font-weight: 600;
+  font-size: 0.95rem;
+}
+
+.release-notes-body {
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+  color: var(--text-muted);
+  font-size: 0.92rem;
+}
+
+.release-notes-body code {
+  color: var(--text);
+}
+
+.steps-list {
+  margin: 0;
+  padding-left: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  color: var(--text-muted);
+}
+
+.steps-list strong {
+  color: var(--text);
+}
+
+.terminal-alt {
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+
+.terminal-alt h3 {
+  margin: 0 0 8px;
+  font-size: 0.95rem;
+}
+
+.muted-small {
+  margin: 6px 0 0;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.impact-list {
+  margin: 12px 0 0;
+  padding-left: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.impact-list li {
+  color: var(--text-muted);
+}
+
+.impact-list strong {
+  color: var(--text);
+}
+
+.source-link {
+  font-size: 13px;
+  margin-left: 6px;
+  white-space: nowrap;
+}
+
 @media (max-width: 768px) {
   .hero {
     padding: 48px 0 40px;
