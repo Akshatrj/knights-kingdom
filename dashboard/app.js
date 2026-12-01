@@ -18,6 +18,44 @@ function setMetric(id, value, unit = '', isFailedRead = false) {
   }
 }
 
+function setTelemetryMetric(id, value, unit = '', loading = false) {
+  const node = el(id);
+  if (!node) return;
+  if (loading) {
+    node.textContent = 'Reading device stats…';
+    node.className = 'metric-val loading';
+    return;
+  }
+  if (value === null || value === undefined || (typeof value === 'number' && isNaN(value))) {
+    node.replaceChildren(document.createTextNode('Unavailable on this device '));
+    const info = document.createElement('span');
+    info.className = 'info-affordance';
+    info.textContent = 'ⓘ';
+    info.title = 'Some phones or connection modes do not expose this sensor.';
+    node.appendChild(info);
+    node.className = 'metric-val unavailable';
+    return;
+  }
+  const formatted = typeof value === 'number' ? value.toFixed(2) + (unit ? ' ' + unit : '') : String(value);
+  node.textContent = formatted;
+  node.className = 'metric-val measured';
+}
+
+function setErrorChip(count) {
+  const node = el('errors');
+  if (!node) return;
+  const n = Number.isFinite(Number(count)) ? Math.max(0, Math.trunc(Number(count))) : 0;
+  if (n === 0) {
+    node.textContent = 'All good';
+    node.className = 'error-chip ok';
+    node.title = 'No observed errors — open Flight Recorder log';
+  } else {
+    node.textContent = `${n} ${n === 1 ? 'issue' : 'issues'}`;
+    node.className = 'error-chip warn';
+    node.title = `${n} observed issue(s) — open Flight Recorder log`;
+  }
+}
+
 const formatMetric = (value, unit) => Number.isFinite(value)
   ? value.toFixed(2) + ' ' + unit : 'Not measured';
 const CHAT_TIMEOUT_MS = 120_000;
@@ -191,6 +229,7 @@ function updateModePill(mode) {
 }
 
 let statusPending = false;
+let hasFetchedStatus = false;
 
 async function refresh() {
   if (statusPending) return;
@@ -201,6 +240,10 @@ async function refresh() {
 
   if (statusDot) statusDot.className = 'status-dot checking';
   setSkeleton(true);
+  if (!hasFetchedStatus) {
+    setTelemetryMetric('ram', null, 'MiB', true);
+    setTelemetryMetric('battery', null, '°C', true);
+  }
 
   // 4s Timeout via AbortController (Requirement 1)
   const controller = new AbortController();
@@ -219,7 +262,8 @@ async function refresh() {
       lastServerUptimeTimestamp = performance.now();
     }
 
-    setMetric('errors', s.error_count);
+    hasFetchedStatus = true;
+    setErrorChip(s.error_count);
     if (!s.connected) {
       throw new Error(s.error || 'Connection failed to local server backend');
     }
@@ -254,8 +298,8 @@ async function refresh() {
     setMetric('speed', s.connected ? s.tokens_per_second : null, 'tok/s');
 
     const snap = s.simulated ? {} : s.device_snapshot || {};
-    setMetric('ram', snap.available_ram_mb, 'MiB');
-    setMetric('battery', snap.battery_temperature_c, '°C');
+    setTelemetryMetric('ram', snap.available_ram_mb, 'MiB', false);
+    setTelemetryMetric('battery', snap.battery_temperature_c, '°C', false);
 
     const snapNote = el('snapshot');
     if (snapNote) {
@@ -265,6 +309,7 @@ async function refresh() {
     }
 
   } catch (err) {
+    hasFetchedStatus = true;
     serverIsSimulated = false;
     show('snapshot', 'No device telemetry available.');
     lastCheckedTimeString = new Date().toLocaleTimeString();
@@ -289,8 +334,8 @@ async function refresh() {
     setMetric('server-model', null, '', true);
     setMetric('latency', null, 's');
     setMetric('speed', null, 'tok/s');
-    setMetric('ram', null, 'MiB');
-    setMetric('battery', null, '°C');
+    setTelemetryMetric('ram', null, 'MiB', false);
+    setTelemetryMetric('battery', null, '°C', false);
 
   } finally {
     clearTimeout(timeoutId);
@@ -1249,7 +1294,10 @@ function renderCluster(snap) {
       const prov = provisions[dev.device_id];
       if (prov) {
         const provBadge = document.createElement('span');
-        provBadge.className = `mode-badge ${prov.stage === 'READY' ? 'real' : (prov.stage === 'FAILED' ? 'sim' : '')}`;
+        const badgeTone = prov.stage === 'READY'
+          ? 'real'
+          : ((prov.stage === 'FAILED' || prov.stage === 'BOOTSTRAP_FAILED') ? 'sim' : '');
+        provBadge.className = `mode-badge ${badgeTone}`;
         provBadge.textContent = prov.stage;
         badges.appendChild(provBadge);
       }
@@ -1257,17 +1305,23 @@ function renderCluster(snap) {
       card.append(header, details);
       if (prov) {
         const provLine = document.createElement('div');
-        provLine.className = prov.stage === 'FAILED' ? 'cluster-compat-warn' : 'muted';
-        const msgText = (prov.message || prov.stage).replace(/\s+at\s+https?:\/\/\S+$/i, '');
-        provLine.append(document.createTextNode(msgText));
-        if (prov.base_url && prov.stage !== 'FAILED') {
-          provLine.append(document.createTextNode(' · '));
-          const apiLink = document.createElement('a');
-          apiLink.href = `${prov.base_url}/health`;
-          apiLink.target = '_blank';
-          apiLink.rel = 'noopener noreferrer';
-          apiLink.textContent = `API: ${prov.base_url}/health`;
-          provLine.appendChild(apiLink);
+        const isErr = prov.stage === 'FAILED' || prov.stage === 'BOOTSTRAP_FAILED';
+        provLine.className = isErr ? 'cluster-compat-warn' : 'muted';
+        if (prov.stage === 'AWAITING_BOOTSTRAP') {
+          provLine.className = 'muted cluster-progress-line';
+          provLine.textContent = 'Setting up this device automatically…';
+        } else {
+          const msgText = (prov.message || prov.stage).replace(/\s+at\s+https?:\/\/\S+$/i, '');
+          provLine.append(document.createTextNode(msgText));
+          if (prov.base_url && !isErr) {
+            provLine.append(document.createTextNode(' · '));
+            const apiLink = document.createElement('a');
+            apiLink.href = `${prov.base_url}/health`;
+            apiLink.target = '_blank';
+            apiLink.rel = 'noopener noreferrer';
+            apiLink.textContent = `API: ${prov.base_url}/health`;
+            provLine.appendChild(apiLink);
+          }
         }
         card.appendChild(provLine);
       }
@@ -1283,14 +1337,17 @@ function renderCluster(snap) {
 
   const bsBox = el('cluster-bootstrap-box');
   if (bsBox) {
-    const awaiting = Object.values(provisions).filter(p => p.stage === 'AWAITING_BOOTSTRAP' && p.bootstrap_command);
+    const failedBootstrap = Object.values(provisions).filter(
+      p => p.stage === 'BOOTSTRAP_FAILED' && p.bootstrap_command
+    );
     bsBox.replaceChildren();
-    bsBox.hidden = awaiting.length === 0;
-    for (const p of awaiting) {
+    bsBox.hidden = failedBootstrap.length === 0;
+    for (const p of failedBootstrap) {
       const row = document.createElement('div');
       row.className = 'cluster-bootstrap-row';
       const label = document.createElement('span');
-      label.textContent = `${p.serial}: Run in Termux on the phone: `;
+      label.textContent =
+        `We couldn't set ${p.serial} up automatically. Copy this one-time command and paste it into Termux on the phone:`;
       const code = document.createElement('code');
       code.textContent = p.bootstrap_command;
       const copyBtn = document.createElement('button');
@@ -1303,6 +1360,12 @@ function renderCluster(snap) {
       });
       row.append(label, code, copyBtn);
       bsBox.appendChild(row);
+      if (p.error) {
+        const reasonEl = document.createElement('div');
+        reasonEl.className = 'muted';
+        reasonEl.textContent = `Reason: ${p.error}`;
+        bsBox.appendChild(reasonEl);
+      }
     }
   }
 

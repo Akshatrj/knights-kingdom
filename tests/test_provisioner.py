@@ -441,3 +441,212 @@ def test_adb_provisioner_bootstrap_uses_dynamic_ram_gate_for_small_gguf(tmp_path
     assert m is not None
     ram_gate = int(m.group(1))
     assert 512 <= ram_gate < 1500
+
+
+def test_frozen_bundle_uses_writable_output_dir_not_meipass(tmp_path, monkeypatch):
+    import io
+    import os
+    import sys
+    import tarfile
+
+    from edge import config as edge_config
+    from tools import package_phone
+
+    ro_meipass = tmp_path / "Contents" / "Resources"
+    resources_dir = ro_meipass / "resources"
+    resources_dir.mkdir(parents=True)
+    bundled_tar = resources_dir / "junkyard-edge-ai.tar.gz"
+    with tarfile.open(bundled_tar, "w:gz") as tf:
+        payload = os.urandom(2048)
+        info = tarfile.TarInfo("scripts/start-server.sh")
+        info.size = len(payload)
+        tf.addfile(info, io.BytesIO(payload))
+
+    resources_dir.chmod(0o555)
+    ro_meipass.chmod(0o555)
+
+    fake_home = tmp_path / "home"
+    fake_home.mkdir()
+
+    try:
+        monkeypatch.setattr(sys, "frozen", True, raising=False)
+        monkeypatch.setattr(sys, "_MEIPASS", str(ro_meipass), raising=False)
+        monkeypatch.setattr(Path, "home", classmethod(lambda cls: fake_home))
+        monkeypatch.setattr(edge_config, "ROOT", ro_meipass)
+        monkeypatch.setattr(package_phone, "ROOT", ro_meipass)
+        monkeypatch.setattr(
+            package_phone,
+            "main",
+            lambda *a, **kw: (_ for _ in ()).throw(AssertionError("should not re-tar")),
+        )
+        monkeypatch.delenv("JUNKYARD_DATA_DIR", raising=False)
+        monkeypatch.delenv("JUNKYARD_OUTPUT_DIR", raising=False)
+
+        out_dir = edge_config.get_output_dir()
+        assert out_dir.is_dir()
+        assert not str(out_dir).startswith(str(ro_meipass))
+        if sys.platform == "darwin":
+            expected = (
+                fake_home / "Library" / "Application Support" / "Junkyard Command Center" / "output"
+            )
+            assert out_dir == expected
+        else:
+            assert out_dir == fake_home / ".local" / "share" / "junkyard-edge" / "output"
+
+        prov = AdbProvisioner(adb_bin="adb")
+        archive = prov._ensure_archive()
+        assert archive == bundled_tar
+        assert archive.is_file()
+        assert not (ro_meipass / "output").exists()
+
+        custom_out = tmp_path / "custom_out"
+        monkeypatch.setenv("JUNKYARD_OUTPUT_DIR", str(custom_out))
+        assert edge_config.get_output_dir() == custom_out
+        assert custom_out.is_dir()
+    finally:
+        ro_meipass.chmod(0o755)
+        resources_dir.chmod(0o755)
+
+
+def test_packaging_error_transitions_worker_to_failed(tmp_path, monkeypatch):
+    from edge import config as edge_config
+
+    gguf = tmp_path / "model.gguf"
+    gguf.write_bytes(b"GGUF" + b"\x00" * 1024)
+    monkeypatch.setenv("LLM_KEYFILE", str(tmp_path / "api-key"))
+    monkeypatch.setenv("JUNKYARD_OUTPUT_DIR", str(tmp_path / "out"))
+
+    def broken_package_phone():
+        out = edge_config.get_output_dir() / "junkyard-edge-ai.tar.gz"
+        out.write_bytes(b"too small")
+
+    monkeypatch.setattr("edge.provisioner.package_phone.main", broken_package_phone)
+
+    prov = AdbProvisioner(adb_bin="adb", poll_interval=0.01)
+    state = prov.provision_worker(
+        _real_device("FAILPKG1"),
+        {"threads": 4, "context_size": 1024},
+        {"id": "qwen3-1.7b", "path": str(gguf), "sha256": None},
+    )
+
+    assert state.stage == ProvisioningStage.FAILED
+    assert state.error is not None
+    assert "missing or empty" in state.error
+
+
+
+def test_encode_adb_input_text_avoids_double_encoding():
+    from edge.provisioner import encode_adb_input_text
+
+    raw = "bash /sdcard/Download/junkyard/bootstrap.sh"
+    encoded = encode_adb_input_text(raw)
+    assert encoded == "bash%s/sdcard/Download/junkyard/bootstrap.sh"
+    assert encode_adb_input_text(encoded) == encoded
+
+
+def test_adb_provisioner_bootstrap_injection_all_attempts_fail_to_bootstrap_failed(monkeypatch):
+    from edge.provisioner import (
+        BOOTSTRAP_BACKOFF_SECONDS,
+        BOOTSTRAP_MAX_ATTEMPTS,
+        KEYCODE_ENTER,
+    )
+
+    cmds: list[list[str]] = []
+
+    def fake_run(cmd, **kwargs):
+        cmds.append(cmd)
+        return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    sleeps: list[float] = []
+    prov = AdbProvisioner(
+        adb_bin="adb",
+        health_probe=lambda port, timeout: (False, "connection refused"),
+    )
+
+    state = prov.attempt_bootstrap_injection(
+        "BOOTFAIL01",
+        "bash /sdcard/Download/junkyard/bootstrap.sh",
+        8081,
+        sleep_fn=sleeps.append,
+    )
+
+    assert state.stage == ProvisioningStage.BOOTSTRAP_FAILED
+    assert "3 attempts" in (state.error or "")
+    assert "bash /sdcard/Download/junkyard/bootstrap.sh" in (state.error or "")
+    assert state.bootstrap_command == "bash /sdcard/Download/junkyard/bootstrap.sh"
+    assert sleeps == list(BOOTSTRAP_BACKOFF_SECONDS)
+
+    input_cmds = [c for c in cmds if "input" in c]
+    assert len(input_cmds) == BOOTSTRAP_MAX_ATTEMPTS * 2
+    for i in range(BOOTSTRAP_MAX_ATTEMPTS):
+        assert input_cmds[2 * i] == [
+            "adb",
+            "-s",
+            "BOOTFAIL01",
+            "shell",
+            "input",
+            "text",
+            "bash%s/sdcard/Download/junkyard/bootstrap.sh",
+        ]
+        assert input_cmds[2 * i + 1] == [
+            "adb",
+            "-s",
+            "BOOTFAIL01",
+            "shell",
+            "input",
+            "keyevent",
+            KEYCODE_ENTER,
+        ]
+
+
+def test_adb_provisioner_bootstrap_injection_succeeds_on_nth_attempt(monkeypatch):
+    from edge.provisioner import BOOTSTRAP_BACKOFF_SECONDS
+
+    monkeypatch.setattr(
+        subprocess,
+        "run",
+        lambda cmd, **kwargs: subprocess.CompletedProcess(cmd, 0, stdout="", stderr=""),
+    )
+    probe_calls = {"n": 0}
+
+    def fake_probe(port, timeout):
+        probe_calls["n"] += 1
+        if probe_calls["n"] < 2:
+            return False, "starting up"
+        return True, "ok"
+
+    sleeps: list[float] = []
+    prov = AdbProvisioner(adb_bin="adb", health_probe=fake_probe)
+    state = prov.attempt_bootstrap_injection(
+        "BOOTOK2",
+        "bash /sdcard/Download/junkyard/bootstrap.sh",
+        8081,
+        sleep_fn=sleeps.append,
+    )
+
+    assert state.stage == ProvisioningStage.READY
+    assert probe_calls["n"] == 2
+    assert sleeps == [BOOTSTRAP_BACKOFF_SECONDS[0]]
+
+
+def test_adb_provisioner_bootstrap_injection_succeeds_on_attempt_1(monkeypatch):
+    monkeypatch.setattr(
+        subprocess,
+        "run",
+        lambda cmd, **kwargs: subprocess.CompletedProcess(cmd, 0, stdout="", stderr=""),
+    )
+    sleeps: list[float] = []
+    prov = AdbProvisioner(
+        adb_bin="adb",
+        health_probe=lambda port, timeout: (True, "ok"),
+    )
+    state = prov.attempt_bootstrap_injection(
+        "BOOTOK1",
+        "bash /sdcard/Download/junkyard/bootstrap.sh",
+        8081,
+        sleep_fn=sleeps.append,
+    )
+
+    assert state.stage == ProvisioningStage.READY
+    assert sleeps == []

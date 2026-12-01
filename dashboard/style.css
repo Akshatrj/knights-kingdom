@@ -1793,3 +1793,36 @@ td {
 .cluster-add-path-input {
   flex: 1 1 20rem;
 }
+.cluster-progress-line::before {
+  content: '⟳ ';
+  display: inline-block;
+}
+.metric-val.loading {
+  opacity: 0.72;
+  font-weight: 500;
+}
+.info-affordance {
+  cursor: help;
+  opacity: 0.75;
+  font-size: 0.9em;
+}
+.error-chip {
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+  padding: 0.25rem 0.65rem;
+  border-radius: 999px;
+  font-size: 0.9rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+.error-chip.ok {
+  background: rgba(34, 197, 94, 0.14);
+  color: #4ade80;
+  border: 1px solid rgba(34, 197, 94, 0.35);
+}
+.error-chip.warn {
+  background: rgba(245, 158, 11, 0.14);
+  color: #fbbf24;
+  border: 1px solid rgba(245, 158, 11, 0.35);
+}

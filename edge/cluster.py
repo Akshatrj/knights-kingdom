@@ -11,6 +11,7 @@ from .config import EdgeError
 from .discovery import AdbDiscoveryBackend, DeviceInfo, DeviceInventory, MockDiscoveryBackend
 from .models import model_path as default_model_path
 from .provisioner import (
+    BOOTSTRAP_MAX_ATTEMPTS,
     CompositeProvisioner,
     ProvisioningStage,
     WorkerProvisionState,
@@ -95,7 +96,47 @@ class ClusterManager:
         self._bootstrap_threads[device.device_id] = stop_ev
 
         def _poll():
-            while not stop_ev.is_set():
+            if not device.simulated:
+                with self._lock:
+                    prov = self._provisions.get(device.device_id)
+                    if (
+                        not prov
+                        or prov.stage != ProvisioningStage.AWAITING_BOOTSTRAP
+                        or prov.local_port is None
+                    ):
+                        self._bootstrap_threads.pop(device.device_id, None)
+                        return
+                    local_port = prov.local_port
+                    cmd = prov.bootstrap_command or "bash /sdcard/Download/junkyard/bootstrap.sh"
+
+                def _on_stage(st: WorkerProvisionState) -> None:
+                    with self._lock:
+                        self._provisions[device.device_id] = st
+
+                def _sleep_cancelable(seconds: float) -> None:
+                    stop_ev.wait(seconds)
+
+                final_state = self.provisioner.adb.attempt_bootstrap_injection(
+                    device.device_id,
+                    cmd,
+                    local_port,
+                    sleep_fn=_sleep_cancelable,
+                    on_stage_change=_on_stage,
+                )
+                with self._lock:
+                    self._provisions[device.device_id] = final_state
+                    if final_state.stage == ProvisioningStage.READY:
+                        self._promote_worker_locked(device, alloc, final_state)
+                        self.last_event = (
+                            f"Bootstrap completed for {device.label} ({device.device_id})."
+                        )
+                    elif final_state.stage == ProvisioningStage.BOOTSTRAP_FAILED:
+                        self.last_event = final_state.error
+                    self._bootstrap_threads.pop(device.device_id, None)
+                return
+
+            last_msg = "Health check did not pass"
+            for _attempt in range(1, BOOTSTRAP_MAX_ATTEMPTS + 1):
                 stop_ev.wait(self.bootstrap_poll_interval)
                 if stop_ev.is_set():
                     return
@@ -109,7 +150,7 @@ class ClusterManager:
                         self._bootstrap_threads.pop(device.device_id, None)
                         return
                     local_port = prov.local_port
-                ok, _ = self.provisioner.health_check(
+                ok, msg = self.provisioner.health_check(
                     device.device_id, local_port, simulated=device.simulated
                 )
                 if ok:
@@ -125,6 +166,22 @@ class ClusterManager:
                             )
                         self._bootstrap_threads.pop(device.device_id, None)
                     return
+                last_msg = msg
+
+            with self._lock:
+                prov = self._provisions.get(device.device_id)
+                if prov and prov.stage == ProvisioningStage.AWAITING_BOOTSTRAP:
+                    cmd = prov.bootstrap_command or "bash /sdcard/Download/junkyard/bootstrap.sh"
+                    reason = (
+                        f"Bootstrap command failed after {BOOTSTRAP_MAX_ATTEMPTS} attempts "
+                        f"({last_msg}). Run manually in Termux: {cmd}"
+                    )
+                    prov.stage = ProvisioningStage.BOOTSTRAP_FAILED
+                    prov.message = reason
+                    prov.error = reason
+                    prov.updated_at = time.time()
+                    self.last_event = reason
+                self._bootstrap_threads.pop(device.device_id, None)
 
         t = threading.Thread(target=_poll, daemon=True)
         t.start()

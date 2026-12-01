@@ -19,7 +19,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from edge.adb_util import get_resource_root
-from edge.config import Config, read_key
+from edge.config import Config, get_output_dir, read_key
 from edge.dashboard import build_server
 
 
@@ -60,8 +60,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--port", type=int, default=8090)
     args = parser.parse_args(argv)
 
-    # Ensure resource root is resolvable in both source and frozen bundles.
+    # Ensure resource root and writable output dir are resolvable in both source and frozen bundles.
     _ = get_resource_root()
+    _ = get_output_dir()
     read_key(create=True)
 
     port = find_open_port(args.port)

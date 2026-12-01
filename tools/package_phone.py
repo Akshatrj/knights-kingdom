@@ -1,9 +1,14 @@
 """Create a source-only transfer archive when GitHub publishing is pending."""
 
+import sys
 import tarfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from edge.config import get_output_dir  # noqa: E402
 
 
 def sources():
@@ -28,9 +33,9 @@ def sources():
         yield ROOT / relative
 
 
-def main():
-    dest = ROOT / "output/junkyard-edge-ai.tar.gz"
-    dest.parent.mkdir(exist_ok=True)
+def main(dest=None):
+    dest = Path(dest) if dest is not None else get_output_dir() / "junkyard-edge-ai.tar.gz"
+    dest.parent.mkdir(parents=True, exist_ok=True)
     with tarfile.open(dest, "w:gz") as archive:
         for file in sorted(sources()):
             if file.is_symlink() or not file.is_file():

@@ -10,6 +10,7 @@ datas = [
     (str(ROOT / "scripts"), "scripts"),
     (str(ROOT / "tools"), "tools"),
     (str(ROOT / "models" / "manifest.json"), "models"),
+    (str(ROOT / "output" / "junkyard-edge-ai.tar.gz"), "resources"),
 ]
 
 binaries = []

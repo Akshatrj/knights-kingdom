@@ -29,6 +29,13 @@ if [[ ! -x "${PYTHON_BIN}" ]]; then
   PYTHON_BIN="python3"
 fi
 
+"${PYTHON_BIN}" tools/package_phone.py
+TARBALL="output/junkyard-edge-ai.tar.gz"
+if [[ ! -f "${TARBALL}" ]] || (( $(wc -c < "${TARBALL}") <= 10240 )); then
+  echo "error: ${TARBALL} missing or smaller than 10 KB" >&2
+  exit 1
+fi
+
 "${PYTHON_BIN}" -m PyInstaller --noconfirm --clean desktop/junkyard_macos.spec
 
 APP_PATH="dist/Junkyard Command Center.app"
