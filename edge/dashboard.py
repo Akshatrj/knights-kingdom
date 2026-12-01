@@ -429,15 +429,17 @@ class Handler(BaseHTTPRequestHandler):
             return
         try:
             if use_cluster_router:
-                result = self.server.router.chat(
-                    messages,
-                    max_tokens=max_tokens,
-                    temperature=0.7 if body.get("alternate") is True else 0.0,
-                )
-                self.update_stats(result)
                 if body.get("stream") is True:
-                    self._emit_router_stream(result)
+                    self._stream_router_sse(
+                        messages, max_tokens, body.get("alternate") is True
+                    )
                 else:
+                    result = self.server.router.chat(
+                        messages,
+                        max_tokens=max_tokens,
+                        temperature=0.7 if body.get("alternate") is True else 0.0,
+                    )
+                    self.update_stats(result)
                     self.send(200, result)
             elif body.get("stream") is True:
                 self.stream_chat(messages, max_tokens, body.get("alternate") is True)
@@ -454,25 +456,53 @@ class Handler(BaseHTTPRequestHandler):
         finally:
             self.server.inference_lock.release()
 
-    def _emit_router_stream(self, result):
+    def _stream_router_sse(self, messages, max_tokens, alternate):
         self.send_response(200)
-        self.send_header("Content-Type", "application/x-ndjson")
-        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Type", "text/event-stream")
+        self.send_header("Cache-Control", "no-cache")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Connection", "close")
         self.end_headers()
 
-        def emit(kind, **fields):
-            self.wfile.write(json.dumps({"type": kind, **fields}).encode() + b"\n")
+        def write_sse(payload):
+            raw = payload if isinstance(payload, str) else json.dumps(payload)
+            self.wfile.write(f"data: {raw}\n\n".encode())
             self.wfile.flush()
 
+        def emit(kind, **fields):
+            if kind == "delta":
+                write_sse({"choices": [{"delta": {"content": fields.get("text", "")}}]})
+
         try:
-            req_id = (result.get("receipt") or {}).get("request_id")
-            emit("start", request_id=req_id)
-            emit("delta", text=result.get("content", ""))
-            emit("final", **result)
+            result = self.server.router.stream_chat(
+                messages,
+                downstream=self.connection,
+                emit=emit,
+                max_tokens=max_tokens,
+                temperature=0.7 if alternate else 0.0,
+            )
+            self.update_stats(result)
+            write_sse(
+                {
+                    "worker_serial": result.get("worker_serial"),
+                    "model": result.get("model"),
+                    "simulated": result.get("simulated"),
+                    "latency_s": result.get("latency_s"),
+                    "latency_ms": result.get("latency_ms"),
+                    "timings": result.get("timings"),
+                    "receipt": result.get("receipt"),
+                }
+            )
+            write_sse("[DONE]")
         except (BrokenPipeError, ConnectionResetError):
             pass
+        except EdgeError as err:
+            self.update_stats({"error": str(err)})
+            try:
+                write_sse({"error": str(err)})
+                write_sse("[DONE]")
+            except (BrokenPipeError, ConnectionResetError):
+                pass
 
     def do_DELETE(self):
         if not self.local_request() or not self.headers.get("Origin"):

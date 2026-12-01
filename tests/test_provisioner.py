@@ -546,7 +546,7 @@ def test_encode_adb_input_text_avoids_double_encoding():
 
 def test_adb_provisioner_bootstrap_injection_all_attempts_fail_to_bootstrap_failed(monkeypatch):
     from edge.provisioner import (
-        BOOTSTRAP_BACKOFF_SECONDS,
+        BOOTSTRAP_INJECTION_COOLDOWN_S,
         BOOTSTRAP_MAX_ATTEMPTS,
         KEYCODE_ENTER,
     )
@@ -555,10 +555,27 @@ def test_adb_provisioner_bootstrap_injection_all_attempts_fail_to_bootstrap_fail
 
     def fake_run(cmd, **kwargs):
         cmds.append(cmd)
+        if "pgrep" in cmd:
+            return subprocess.CompletedProcess(cmd, 1, stdout="", stderr="")
         return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
 
     monkeypatch.setattr(subprocess, "run", fake_run)
+    now = {"t": 0.0}
     sleeps: list[float] = []
+
+    def fake_sleep(dt: float):
+        sleeps.append(dt)
+        now["t"] += dt
+
+    inject_times: list[float] = []
+    orig_inject = AdbProvisioner.inject_bootstrap_command
+
+    def tracked_inject(self, serial, command):
+        inject_times.append(now["t"])
+        return orig_inject(self, serial, command)
+
+    monkeypatch.setattr(AdbProvisioner, "inject_bootstrap_command", tracked_inject)
+
     prov = AdbProvisioner(
         adb_bin="adb",
         health_probe=lambda port, timeout: (False, "connection refused"),
@@ -568,14 +585,18 @@ def test_adb_provisioner_bootstrap_injection_all_attempts_fail_to_bootstrap_fail
         "BOOTFAIL01",
         "bash /sdcard/Download/junkyard/bootstrap.sh",
         8081,
-        sleep_fn=sleeps.append,
+        sleep_fn=fake_sleep,
+        clock_fn=lambda: now["t"],
     )
 
     assert state.stage == ProvisioningStage.BOOTSTRAP_FAILED
     assert "3 attempts" in (state.error or "")
     assert "bash /sdcard/Download/junkyard/bootstrap.sh" in (state.error or "")
     assert state.bootstrap_command == "bash /sdcard/Download/junkyard/bootstrap.sh"
-    assert sleeps == list(BOOTSTRAP_BACKOFF_SECONDS)
+    assert len(inject_times) == BOOTSTRAP_MAX_ATTEMPTS
+    assert inject_times[1] - inject_times[0] >= BOOTSTRAP_INJECTION_COOLDOWN_S
+    assert inject_times[2] - inject_times[1] >= BOOTSTRAP_INJECTION_COOLDOWN_S
+    assert sum(sleeps) >= BOOTSTRAP_INJECTION_COOLDOWN_S * BOOTSTRAP_MAX_ATTEMPTS
 
     input_cmds = [c for c in cmds if "input" in c]
     assert len(input_cmds) == BOOTSTRAP_MAX_ATTEMPTS * 2
@@ -600,34 +621,78 @@ def test_adb_provisioner_bootstrap_injection_all_attempts_fail_to_bootstrap_fail
         ]
 
 
-def test_adb_provisioner_bootstrap_injection_succeeds_on_nth_attempt(monkeypatch):
-    from edge.provisioner import BOOTSTRAP_BACKOFF_SECONDS
+def test_adb_provisioner_polls_health_during_cooldown_without_duplicate_input_text(monkeypatch):
+    cmds: list[list[str]] = []
 
-    monkeypatch.setattr(
-        subprocess,
-        "run",
-        lambda cmd, **kwargs: subprocess.CompletedProcess(cmd, 0, stdout="", stderr=""),
-    )
+    def fake_run(cmd, **kwargs):
+        cmds.append(cmd)
+        return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    now = {"t": 0.0}
+    sleeps: list[float] = []
+
+    def fake_sleep(dt: float):
+        sleeps.append(dt)
+        now["t"] += dt
+
     probe_calls = {"n": 0}
 
-    def fake_probe(port, timeout):
+    def slow_startup_probe(port, timeout):
         probe_calls["n"] += 1
-        if probe_calls["n"] < 2:
+        # Simulate llama-server taking ~10.5s (< 15s cooldown) to finish loading weights.
+        if now["t"] < 10.0:
             return False, "starting up"
         return True, "ok"
 
-    sleeps: list[float] = []
-    prov = AdbProvisioner(adb_bin="adb", health_probe=fake_probe)
+    prov = AdbProvisioner(adb_bin="adb", health_probe=slow_startup_probe)
     state = prov.attempt_bootstrap_injection(
-        "BOOTOK2",
+        "BOOTCOOLDOWN",
         "bash /sdcard/Download/junkyard/bootstrap.sh",
         8081,
-        sleep_fn=sleeps.append,
+        sleep_fn=fake_sleep,
+        clock_fn=lambda: now["t"],
     )
 
     assert state.stage == ProvisioningStage.READY
-    assert probe_calls["n"] == 2
-    assert sleeps == [BOOTSTRAP_BACKOFF_SECONDS[0]]
+    assert probe_calls["n"] > 5
+    # Only ONE input text + ONE keyevent should have been sent during the 15s cooldown!
+    input_text_cmds = [c for c in cmds if "input" in c and "text" in c]
+    assert len(input_text_cmds) == 1
+
+
+def test_adb_provisioner_skips_retry_input_text_when_server_process_active(monkeypatch):
+    cmds: list[list[str]] = []
+
+    def fake_run(cmd, **kwargs):
+        cmds.append(cmd)
+        if "pgrep" in cmd:
+            return subprocess.CompletedProcess(cmd, 0, stdout="12345 llama-server\n", stderr="")
+        return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    now = {"t": 0.0}
+
+    def fake_sleep(dt: float):
+        now["t"] += dt
+
+    def ready_on_second_window(port, timeout):
+        if now["t"] >= 16.5:
+            return True, "ok"
+        return False, "loading weights"
+
+    prov = AdbProvisioner(adb_bin="adb", health_probe=ready_on_second_window)
+    state = prov.attempt_bootstrap_injection(
+        "BOOTPROC",
+        "bash /sdcard/Download/junkyard/bootstrap.sh",
+        8081,
+        sleep_fn=fake_sleep,
+        clock_fn=lambda: now["t"],
+    )
+
+    assert state.stage == ProvisioningStage.READY
+    input_text_cmds = [c for c in cmds if "input" in c and "text" in c]
+    assert len(input_text_cmds) == 1
 
 
 def test_adb_provisioner_bootstrap_injection_succeeds_on_attempt_1(monkeypatch):

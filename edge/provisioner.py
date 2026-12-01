@@ -32,6 +32,8 @@ SERIAL_RE = re.compile(r"^[A-Za-z0-9._:-]+$")
 DEFAULT_REMOTE_PORT = 8081
 BOOTSTRAP_MAX_ATTEMPTS = 3
 BOOTSTRAP_BACKOFF_SECONDS = (2.0, 5.0)
+BOOTSTRAP_INJECTION_COOLDOWN_S = 15.0
+BOOTSTRAP_HEALTH_POLL_INTERVAL_S = 1.5
 KEYCODE_ENTER = "66"
 
 logger = logging.getLogger(__name__)
@@ -437,6 +439,14 @@ class AdbProvisioner:
             return False, f"adb keyevent {KEYCODE_ENTER} failed: {err}"
         return True, "Injected bootstrap command into Termux"
 
+    def _is_worker_process_active(self, serial: str) -> bool:
+        """Check whether llama-server or edge.server is already running/starting on device."""
+        proc = self._adb(
+            serial,
+            ["shell", "pgrep", "-f", "llama-server|edge\\.server|bootstrap\\.sh"],
+        )
+        return proc.returncode == 0 and bool(proc.stdout.strip())
+
     def attempt_bootstrap_injection(
         self,
         serial: str,
@@ -444,9 +454,12 @@ class AdbProvisioner:
         local_port: int,
         *,
         sleep_fn: Callable[[float], object] = time.sleep,
+        clock_fn: Callable[[], float] = time.monotonic,
+        cooldown_s: float = BOOTSTRAP_INJECTION_COOLDOWN_S,
+        poll_interval_s: float = BOOTSTRAP_HEALTH_POLL_INTERVAL_S,
         on_stage_change: StageCallback | None = None,
     ) -> WorkerProvisionState:
-        """Try Termux bootstrap injection up to BOOTSTRAP_MAX_ATTEMPTS with backoff."""
+        """Try Termux bootstrap injection up to BOOTSTRAP_MAX_ATTEMPTS with cooldown polling."""
         serial = validate_serial(serial)
         with self._lock:
             state = self._states.get(serial) or WorkerProvisionState(
@@ -461,20 +474,44 @@ class AdbProvisioner:
 
         last_reason = "Worker did not become healthy"
         for attempt in range(1, BOOTSTRAP_MAX_ATTEMPTS + 1):
-            ok_inject, inject_msg = self.inject_bootstrap_command(serial, command)
+            skip_injection = attempt > 1 and self._is_worker_process_active(serial)
+            if skip_injection:
+                logger.info(
+                    "Bootstrap attempt %d/%d for %s: server/bootstrap process already active; "
+                    "skipping duplicate input text",
+                    attempt,
+                    BOOTSTRAP_MAX_ATTEMPTS,
+                    serial,
+                )
+                ok_inject, inject_msg = True, "Server process already active"
+            else:
+                ok_inject, inject_msg = self.inject_bootstrap_command(serial, command)
+
+            window_start = clock_fn()
             if ok_inject:
-                ok_health, health_msg = self.health_check(serial, local_port)
-                if ok_health:
-                    return self._emit(
-                        state,
-                        ProvisioningStage.READY,
-                        f"Worker ready at {state.base_url}",
-                        on_stage_change,
-                        error=None,
-                    )
-                last_reason = health_msg
+                while True:
+                    ok_health, health_msg = self.health_check(serial, local_port)
+                    if ok_health:
+                        return self._emit(
+                            state,
+                            ProvisioningStage.READY,
+                            f"Worker ready at {state.base_url}",
+                            on_stage_change,
+                            error=None,
+                        )
+                    last_reason = health_msg
+                    elapsed = clock_fn() - window_start
+                    remaining = cooldown_s - elapsed
+                    if remaining <= 0:
+                        break
+                    sleep_fn(min(poll_interval_s, remaining))
             else:
                 last_reason = inject_msg
+                if attempt < BOOTSTRAP_MAX_ATTEMPTS:
+                    backoff = BOOTSTRAP_BACKOFF_SECONDS[
+                        min(attempt - 1, len(BOOTSTRAP_BACKOFF_SECONDS) - 1)
+                    ]
+                    sleep_fn(backoff)
 
             logger.warning(
                 "Bootstrap attempt %d/%d failed for %s: %s",
@@ -483,11 +520,6 @@ class AdbProvisioner:
                 serial,
                 last_reason,
             )
-            if attempt < BOOTSTRAP_MAX_ATTEMPTS:
-                backoff = BOOTSTRAP_BACKOFF_SECONDS[
-                    min(attempt - 1, len(BOOTSTRAP_BACKOFF_SECONDS) - 1)
-                ]
-                sleep_fn(backoff)
 
         reason = (
             f"Bootstrap command failed after {BOOTSTRAP_MAX_ATTEMPTS} attempts "

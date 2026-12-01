@@ -73,13 +73,34 @@ function initShortcutLabel() {
 }
 initShortcutLabel();
 
-/* ─── Theme Switch Toggle (Uiverse Shaggy Owl Switch) ─── */
+/* ─── Theme Switch Toggle & Light-Mode Shade Picker ─── */
+const LIGHT_SHADES = ['paper', 'studio', 'mist', 'sage'];
 const systemTheme = window.matchMedia('(prefers-color-scheme: dark)');
 let currentThemePreference = 'dark';
+let currentLightShade = 'paper';
 try {
   const saved = localStorage.getItem('theme_preference') || localStorage.getItem('theme');
   if (['light', 'dark', 'system'].includes(saved)) currentThemePreference = saved;
+  const savedShade = localStorage.getItem('junkyard_light_shade');
+  if (LIGHT_SHADES.includes(savedShade)) currentLightShade = savedShade;
 } catch (_) {}
+
+function renderLightShade() {
+  document.documentElement.dataset.lightShade = currentLightShade;
+  const swatches = document.querySelectorAll('#light-shade-picker .shade-swatch');
+  for (const btn of swatches) {
+    const active = btn.dataset.shade === currentLightShade;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+  }
+}
+
+function applyLightShade(shade) {
+  if (!LIGHT_SHADES.includes(shade)) return;
+  currentLightShade = shade;
+  try { localStorage.setItem('junkyard_light_shade', shade); } catch (_) {}
+  renderLightShade();
+}
 
 function renderTheme() {
   const theme = currentThemePreference === 'system'
@@ -87,6 +108,9 @@ function renderTheme() {
   document.documentElement.dataset.theme = theme;
   el('theme-toggle-checkbox').checked = theme === 'light';
   show('theme-switch-label', theme === 'light' ? 'Light mode' : 'Dark mode');
+  const picker = el('light-shade-picker');
+  if (picker) picker.hidden = theme !== 'light';
+  renderLightShade();
 }
 
 function applyTheme(theme) {
@@ -99,6 +123,9 @@ systemTheme.addEventListener('change', renderTheme);
 el('theme-toggle-checkbox').addEventListener('change', (e) => {
   applyTheme(e.target.checked ? 'light' : 'dark');
 });
+for (const btn of document.querySelectorAll('#light-shade-picker .shade-swatch')) {
+  btn.addEventListener('click', () => applyLightShade(btn.dataset.shade));
+}
 renderTheme();
 
 /* ─── Navigation & Breadcrumbs (Requirement 5) ─── */
@@ -230,6 +257,13 @@ function updateModePill(mode) {
 
 let statusPending = false;
 let hasFetchedStatus = false;
+let isGenerating = false;
+
+function syncGeneratingDots(active) {
+  isGenerating = !!active;
+  el('sidebar-status-dot')?.classList.toggle('is-generating', isGenerating);
+  el('input-status-dot')?.classList.toggle('is-generating', isGenerating);
+}
 
 async function refresh() {
   if (statusPending) return;
@@ -238,7 +272,10 @@ async function refresh() {
   const inputStatusDot = el('input-status-dot');
   const errorBanner = el('server-error-banner');
 
-  if (statusDot) statusDot.className = 'status-dot checking';
+  if (statusDot) {
+    statusDot.className = 'status-dot checking';
+    statusDot.classList.toggle('is-generating', isGenerating);
+  }
   setSkeleton(true);
   if (!hasFetchedStatus) {
     setTelemetryMetric('ram', null, 'MiB', true);
@@ -280,10 +317,12 @@ async function refresh() {
     show('connection', s.connected ? 'Connected' : 'Disconnected');
 
     if (statusDot) {
-      statusDot.className = 'status-dot ' + (s.simulated ? 'simulated' : 'online');
+      statusDot.className = 'status-dot ' + (s.simulated ? 'simulated' : (s.connected ? 'online is-connected' : 'offline'));
+      statusDot.classList.toggle('is-generating', isGenerating);
     }
     if (inputStatusDot) {
-      inputStatusDot.className = 'status-indicator-dot ' + (s.connected ? 'online' : '');
+      inputStatusDot.className = 'status-indicator-dot ' + (s.connected ? 'online is-connected' : '');
+      inputStatusDot.classList.toggle('is-generating', isGenerating);
     }
 
     const modeText = el('mode');
@@ -322,8 +361,14 @@ async function refresh() {
     }
 
     updateModePill('UNKNOWN');
-    if (statusDot) statusDot.className = 'status-dot offline';
-    if (inputStatusDot) inputStatusDot.className = 'status-indicator-dot';
+    if (statusDot) {
+      statusDot.className = 'status-dot offline';
+      statusDot.classList.toggle('is-generating', isGenerating);
+    }
+    if (inputStatusDot) {
+      inputStatusDot.className = 'status-indicator-dot';
+      inputStatusDot.classList.toggle('is-generating', isGenerating);
+    }
 
     show('model', 'Model unavailable');
     show('connection', 'Disconnected');
@@ -525,26 +570,162 @@ function escapeHtml(str) {
   return div.innerHTML;
 }
 
+function escapeMarkdownHtml(str) {
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function renderInlineMarkdown(escapedText) {
+  const codeSpans = [];
+  let text = escapedText.replace(/`([^`]+)`/g, (_, code) => {
+    const idx = codeSpans.length;
+    codeSpans.push(`<code>${code}</code>`);
+    return `\u0000CODE_${idx}\u0000`;
+  });
+
+  text = text.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, (_, label, url) => {
+    return `<a href="${url}" target="_blank" rel="noopener noreferrer">${label}</a>`;
+  });
+  text = text.replace(/\*\*([^*]+?)\*\*/g, '<strong>$1</strong>');
+  text = text.replace(/(^|[^*])\*([^*]+?)\*(?!\*)/g, '$1<em>$2</em>');
+
+  return text.replace(/\u0000CODE_(\d+)\u0000/g, (_, idx) => codeSpans[Number(idx)] || '');
+}
+
 function renderMarkdown(raw) {
   if (!raw) return '';
-  const escaped = escapeHtml(raw);
+  const lines = String(raw).replace(/\r\n/g, '\n').split('\n');
+  const codeBlocks = [];
+  const processedLines = [];
 
-  let formatted = escaped.replace(/```([a-zA-Z0-9_-]*)\n([\s\S]*?)```/g, (_, lang, code) => {
-    return `<pre><div class="code-header"><span>${lang || 'text'}</span><button class="mini-btn copy-code-btn" type="button">Copy</button></div><code>${code.trim()}</code></pre>`;
-  });
+  for (let i = 0; i < lines.length; i += 1) {
+    const fenceMatch = lines[i].match(/^```([a-zA-Z0-9_-]*)\s*$/);
+    if (fenceMatch) {
+      const lang = escapeMarkdownHtml(fenceMatch[1] || 'text');
+      const codeLines = [];
+      i += 1;
+      while (i < lines.length && !/^```\s*$/.test(lines[i])) {
+        codeLines.push(lines[i]);
+        i += 1;
+      }
+      const idx = codeBlocks.length;
+      const escapedCode = escapeMarkdownHtml(codeLines.join('\n').replace(/\n+$/, ''));
+      codeBlocks.push(
+        `<pre><div class="code-header"><span>${lang}</span><button class="mini-btn copy-code-btn" type="button">Copy</button></div><code>${escapedCode}</code></pre>`
+      );
+      processedLines.push(`\u0000BLOCK_${idx}\u0000`);
+    } else {
+      processedLines.push(lines[i]);
+    }
+  }
 
-  formatted = formatted.replace(/`([^`]+)`/g, '<code>$1</code>');
-  formatted = formatted.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
-  formatted = formatted.replace(/\*([^*]+)\*/g, '<em>$1</em>');
-  formatted = formatted.replace(/^\s*-\s+(.*)$/gm, '<li>$1</li>');
-  formatted = formatted.replace(/(<li>.*<\/li>)/s, '<ul>$1</ul>');
+  const out = [];
+  let para = [];
+  let quote = [];
+  let listStack = [];
 
-  const paras = formatted.split(/\n\n+/).map(p => {
-    if (p.startsWith('<pre>') || p.startsWith('<ul>')) return p;
-    return `<p>${p.replace(/\n/g, '<br>')}</p>`;
-  });
+  const flushPara = () => {
+    if (!para.length) return;
+    out.push(`<p>${para.map(l => renderInlineMarkdown(escapeMarkdownHtml(l))).join('<br>')}</p>`);
+    para = [];
+  };
 
-  return paras.join('');
+  const flushQuote = () => {
+    if (!quote.length) return;
+    out.push(`<blockquote><p>${quote.map(l => renderInlineMarkdown(escapeMarkdownHtml(l))).join('<br>')}</p></blockquote>`);
+    quote = [];
+  };
+
+  const closeLists = (targetDepth = 0) => {
+    while (listStack.length > targetDepth) {
+      const top = listStack.pop();
+      if (top.openLi) out.push('</li>');
+      out.push(`</${top.tag}>`);
+    }
+  };
+
+  for (const line of processedLines) {
+    const trimmed = line.trim();
+    const blockMatch = trimmed.match(/^\u0000BLOCK_(\d+)\u0000$/);
+    if (blockMatch) {
+      flushPara();
+      flushQuote();
+      closeLists(0);
+      out.push(codeBlocks[Number(blockMatch[1])] || '');
+      continue;
+    }
+    if (!trimmed) {
+      flushPara();
+      flushQuote();
+      closeLists(0);
+      continue;
+    }
+
+    const headingMatch = line.match(/^(#{1,4})\s+(.+)$/);
+    if (headingMatch) {
+      flushPara();
+      flushQuote();
+      closeLists(0);
+      const level = headingMatch[1].length;
+      out.push(`<h${level}>${renderInlineMarkdown(escapeMarkdownHtml(headingMatch[2].trim()))}</h${level}>`);
+      continue;
+    }
+
+    if (/^(?:---+|\*\*\*+|___+)\s*$/.test(trimmed)) {
+      flushPara();
+      flushQuote();
+      closeLists(0);
+      out.push('<hr>');
+      continue;
+    }
+
+    const quoteMatch = line.match(/^>\s?(.*)$/);
+    if (quoteMatch) {
+      flushPara();
+      closeLists(0);
+      quote.push(quoteMatch[1]);
+      continue;
+    }
+    flushQuote();
+
+    const listMatch = line.match(/^(\s*)([-*]|\d+\.)\s+(.+)$/);
+    if (listMatch) {
+      flushPara();
+      const indent = listMatch[1].length;
+      const tag = /^\d+\./.test(listMatch[2]) ? 'ol' : 'ul';
+      const targetDepth = indent >= 2 && listStack.length >= 1 ? 2 : 1;
+
+      if (listStack.length > targetDepth) {
+        closeLists(targetDepth);
+      }
+      if (listStack.length < targetDepth) {
+        out.push(`<${tag}>`);
+        listStack.push({tag, openLi: false});
+      } else if (listStack[listStack.length - 1].tag !== tag) {
+        closeLists(targetDepth - 1);
+        out.push(`<${tag}>`);
+        listStack.push({tag, openLi: false});
+      }
+
+      const current = listStack[listStack.length - 1];
+      if (current.openLi) out.push('</li>');
+      out.push(`<li>${renderInlineMarkdown(escapeMarkdownHtml(listMatch[3]))}`);
+      current.openLi = true;
+      continue;
+    }
+
+    closeLists(0);
+    para.push(line);
+  }
+
+  flushPara();
+  flushQuote();
+  closeLists(0);
+  return out.join('');
 }
 
 /* ─── Chat Sessions & Sidebar Empty State (Requirement 6) ─── */
@@ -765,7 +946,7 @@ function createExchangeElement(ex) {
     `;
   } else if (reply.generating) {
     markdown.classList.add('live-reply');
-    markdown.textContent = reply.answer;
+    markdown.innerHTML = renderMarkdown(reply.answer);
   } else {
     markdown.innerHTML = renderMarkdown(reply.answer);
   }
@@ -949,14 +1130,63 @@ if (clearPromptBtn) {
 
 /* ─── Prompt Submission ─── */
 async function readReply(response, onEvent) {
-  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+  const contentType = (response.headers.get('content-type') || '').toLowerCase();
+  if (contentType.includes('application/json')) {
+    const data = await response.json();
+    const text = data.choices?.[0]?.message?.content ?? data.content ?? '';
+    if (text) onEvent({type: 'delta', text});
+    onEvent({type: 'final', ...data});
+    return;
+  }
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
   let pending = '';
   let finished = false;
   try {
+    if (contentType.includes('text/event-stream')) {
+      let lastMeta = {};
+      while (true) {
+        const {done, value} = await reader.read();
+        if (done) break;
+        pending += decoder.decode(value, {stream: true}).replace(/\r\n/g, '\n');
+        let frameEnd;
+        while ((frameEnd = pending.indexOf('\n\n')) !== -1) {
+          const frame = pending.slice(0, frameEnd);
+          pending = pending.slice(frameEnd + 2);
+          for (const rawLine of frame.split('\n')) {
+            if (!rawLine.startsWith('data:')) continue;
+            const payload = rawLine.slice(5).trim();
+            if (!payload) continue;
+            if (payload === '[DONE]') {
+              finished = true;
+              onEvent({type: 'final', ...lastMeta});
+              continue;
+            }
+            const chunk = JSON.parse(payload);
+            const deltaText = chunk.choices?.[0]?.delta?.content;
+            if (deltaText) onEvent({type: 'delta', text: deltaText});
+            if (chunk.error || chunk.worker_serial || chunk.timings || chunk.receipt || chunk.model) {
+              lastMeta = {...lastMeta, ...chunk};
+            }
+          }
+        }
+      }
+      if (!finished) {
+        if (Object.keys(lastMeta).length) {
+          onEvent({type: 'final', ...lastMeta});
+          finished = true;
+        } else {
+          throw new Error('Connection ended before the reply finished.');
+        }
+      }
+      return;
+    }
+
     while (true) {
       const {done, value} = await reader.read();
       if (done) break;
-      pending += value;
+      pending += decoder.decode(value, {stream: true});
       let lineEnd;
       while ((lineEnd = pending.indexOf('\n')) !== -1) {
         const line = pending.slice(0, lineEnd);
@@ -1039,6 +1269,21 @@ async function handleSendPrompt(promptText, retry = null) {
   stopBtn.hidden = false;
   const timeoutId = setTimeout(() => controller.abort('timed out'), CHAT_TIMEOUT_MS);
 
+  let rafId = null;
+  const scheduleRender = () => {
+    if (rafId !== null) return;
+    rafId = requestAnimationFrame(() => {
+      rafId = null;
+      const node = replyNodes.get(reply);
+      if (currentSessionId === session.id && node?.isConnected) {
+        node.classList.add('live-reply');
+        node.innerHTML = renderMarkdown(reply.answer);
+        scrollToBottom();
+      }
+    });
+  };
+
+  syncGeneratingDots(true);
   try {
     const response = await fetch('/api/chat', {
       method: 'POST',
@@ -1055,12 +1300,7 @@ async function handleSendPrompt(promptText, retry = null) {
       if (event.type === 'start') reply.requestId = event.request_id;
       else if (event.type === 'delta') {
         reply.answer += event.text;
-        const node = replyNodes.get(reply);
-        if (currentSessionId === session.id && node?.isConnected) {
-          node.classList.add('live-reply');
-          node.textContent = reply.answer;
-          scrollToBottom();
-        }
+        scheduleRender();
       } else if (event.type === 'final') {
         reply.simulated = !!event.simulated;
         if (event.model) reply.model = event.model;
@@ -1078,8 +1318,12 @@ async function handleSendPrompt(promptText, retry = null) {
     else if (controller.signal.reason === 'timed out') reply.status = 'No response within 2 minutes.';
     else reply.status = 'Error: ' + error.message;
   } finally {
+    if (rafId !== null) cancelAnimationFrame(rafId);
+    syncGeneratingDots(false);
     clearTimeout(timeoutId);
     reply.generating = false;
+    const node = replyNodes.get(reply);
+    if (node?.isConnected) node.classList.remove('live-reply');
     currentAbortController = null;
     stopBtn.hidden = true;
     sendBtn.hidden = false;

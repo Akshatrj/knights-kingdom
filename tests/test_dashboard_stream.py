@@ -178,3 +178,68 @@ def test_context_budget_is_bounded_and_keeps_latest_turn():
     ]
     with pytest.raises(ValueError):
         chat_messages("Continue", [{"role": "system", "assistant": "Wrong shape"}])
+
+
+def test_cluster_router_sse_streaming_chunks_and_done(tmp_path, monkeypatch):
+    from edge.discovery import DeviceInfo, DeviceInventory, MockDiscoveryBackend
+    from edge.provisioner import CompositeProvisioner, PortAllocator
+
+    monkeypatch.setenv("EDGE_FLIGHT_LOG", str(tmp_path / "private" / "cluster-stream.jsonl"))
+    monkeypatch.setattr(PortAllocator, "_is_available", staticmethod(lambda p: True))
+
+    with ExitStack() as stack:
+        dashboard = run_server(stack, build_server(Config("http://127.0.0.1:8081", KEY), port=0))
+        mock_backend = MockDiscoveryBackend(
+            [
+                DeviceInfo(
+                    device_id="mock-sse-1",
+                    label="Mock SSE Phone",
+                    transport="mock",
+                    authorized=True,
+                    status="online",
+                    architecture="arm64-v8a",
+                    total_ram_mb=6144,
+                    available_ram_mb=3200,
+                    cpu_cores=8,
+                    cpu_score=80.0,
+                    bandwidth_mbps=320.0,
+                    backend_supported=True,
+                    simulated=True,
+                )
+            ]
+        )
+        ports = PortAllocator(base_port=18081)
+        dashboard.cluster.__init__(
+            inventory=DeviceInventory([mock_backend]),
+            mock_backend=mock_backend,
+            provisioner=CompositeProvisioner(port_allocator=ports),
+        )
+        dashboard.cluster.refresh()
+        dashboard.cluster.select_all()
+        dashboard.cluster.form_cluster("qwen3-1.7b", 1024)
+
+        req = urllib.request.Request(
+            f"http://127.0.0.1:{dashboard.server_port}/api/chat",
+            data=json.dumps({"prompt": "Hello streaming cluster", "stream": True}).encode(),
+            headers={
+                "Origin": f"http://127.0.0.1:{dashboard.server_port}",
+                "Content-Type": "application/json",
+            },
+        )
+        with urllib.request.urlopen(req, timeout=6) as resp:
+            assert resp.headers.get_content_type() == "text/event-stream"
+            assert resp.headers.get("Cache-Control") == "no-cache"
+            raw = resp.read().decode()
+
+        frames = [f for f in raw.split("\n\n") if f.strip()]
+        assert frames[-1].strip() == "data: [DONE]"
+        deltas = []
+        for frame in frames[:-1]:
+            assert frame.startswith("data: ")
+            obj = json.loads(frame[6:])
+            choices = obj.get("choices") or []
+            if choices:
+                deltas.append(choices[0]["delta"]["content"])
+        assert len(deltas) > 1
+        assert "mock-sse-1" in "".join(deltas)
+        assert dashboard.cluster.inference_active is False
