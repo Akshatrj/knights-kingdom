@@ -3,11 +3,39 @@ import math
 import os
 import secrets
 import stat
+import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+def get_writable_data_dir() -> Path:
+    """Return a user-writable base directory for runtime data and artifacts."""
+    override = os.environ.get("JUNKYARD_DATA_DIR")
+    if override:
+        path = Path(override).expanduser()
+    elif getattr(sys, "frozen", False):
+        if sys.platform == "darwin":
+            path = Path.home() / "Library" / "Application Support" / "Junkyard Command Center"
+        else:
+            path = Path.home() / ".local" / "share" / "junkyard-edge"
+    else:
+        path = ROOT
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def get_output_dir() -> Path:
+    """Return the writable output/ directory for runtime archives, reports, and artifacts."""
+    override = os.environ.get("JUNKYARD_OUTPUT_DIR")
+    if override:
+        path = Path(override).expanduser()
+    else:
+        path = get_writable_data_dir() / "output"
+    path.mkdir(parents=True, exist_ok=True)
+    return path
 
 
 class EdgeError(Exception):

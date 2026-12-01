@@ -9,11 +9,12 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-from .config import ROOT, EdgeError
+from .adb_util import get_resource_root
+from .config import EdgeError
 
 
 def manifest():
-    data = json.loads((ROOT / "models/manifest.json").read_text())
+    data = json.loads((get_resource_root() / "models/manifest.json").read_text())
     for m in data["models"].values():
         if (
             not re.fullmatch(r"[0-9a-f]{64}", m["sha256"])

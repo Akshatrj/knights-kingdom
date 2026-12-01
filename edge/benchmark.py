@@ -6,8 +6,9 @@ import os
 import time
 from pathlib import Path
 
+from .adb_util import get_resource_root
 from .client import Client
-from .config import ROOT, Config, EdgeError
+from .config import Config, EdgeError, get_output_dir
 
 
 def telemetry(path=None):
@@ -50,7 +51,7 @@ def run(
     device="unverified",
     snapshot=None,
 ):
-    prompts = json.loads((ROOT / "tools/prompts.json").read_text())
+    prompts = json.loads((get_resource_root() / "tools/prompts.json").read_text())
     rows = []
     for trial in range(1, trials + 1):
         for prompt in prompts:
@@ -177,8 +178,9 @@ def main():
     p.add_argument("--seed", type=int, default=42)
     p.add_argument("--device", required=True, help="e.g. SIMULATED-Mac or Realme6Pro-Android11")
     p.add_argument("--telemetry")
-    p.add_argument("--output", default="output/benchmark")
+    p.add_argument("--output", default=None)
     args = p.parse_args()
+    output_dir = args.output or str(get_output_dir() / "benchmark")
     if not (
         args.context >= 256
         and 1 <= args.threads <= 8
@@ -197,9 +199,9 @@ def main():
             device=args.device,
             snapshot=args.telemetry,
         )
-        report(rows, args.output)
+        report(rows, output_dir)
         print(
-            f"Results: {args.output}; "
+            f"Results: {output_dir}; "
             f"{sum(r['success'] for r in rows)}/{len(rows)} requests succeeded"
         )
         if not all(r["success"] for r in rows):

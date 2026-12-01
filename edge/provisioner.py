@@ -7,6 +7,8 @@ import re
 import shlex
 import socket
 import subprocess
+import sys
+import tarfile
 import tempfile
 import threading
 import time
@@ -18,9 +20,9 @@ from typing import Protocol
 
 from tools import package_phone
 
-from .adb_util import resolve_adb_binary
+from .adb_util import get_resource_root, resolve_adb_binary
 from .client import Client
-from .config import ROOT, Config, EdgeError, key_path, read_key
+from .config import Config, EdgeError, get_output_dir, key_path, read_key
 from .discovery import DeviceInfo
 from .scheduler import resolve_model_profile
 
@@ -246,11 +248,47 @@ class AdbProvisioner:
         read_key(api_key_file, create=True)
         return model_file, sha256, api_key_file
 
+    @staticmethod
+    def _validate_archive(archive_path: Path) -> None:
+        if not archive_path.is_file() or archive_path.stat().st_size < 1024:
+            raise RuntimeError(
+                f"Phone transfer archive is missing or empty (< 1024 bytes): {archive_path}"
+            )
+        try:
+            with tarfile.open(archive_path, "r:gz") as tar:
+                names = {m.lstrip("./") for m in tar.getnames()}
+        except (OSError, tarfile.TarError) as err:
+            raise RuntimeError(f"Phone transfer archive is unreadable: {err}") from err
+        if "scripts/start-server.sh" not in names:
+            raise RuntimeError(
+                "Phone transfer archive is incomplete (missing scripts/start-server.sh)"
+            )
+
     def _ensure_archive(self) -> Path:
-        archive_path = ROOT / "output/junkyard-edge-ai.tar.gz"
+        if getattr(sys, "frozen", False):
+            resource_root = get_resource_root()
+            for candidate in (
+                resource_root / "resources" / "junkyard-edge-ai.tar.gz",
+                resource_root / "junkyard-edge-ai.tar.gz",
+            ):
+                if candidate.is_file():
+                    self._validate_archive(candidate)
+                    return candidate
+            raise RuntimeError(
+                "Pre-bundled phone transfer archive not found in application resources"
+            )
+
+        archive_path = get_output_dir() / "junkyard-edge-ai.tar.gz"
         with self._archive_lock:
-            if not self._archive_built or not archive_path.is_file():
+            needs_build = not self._archive_built
+            if not needs_build:
+                try:
+                    self._validate_archive(archive_path)
+                except RuntimeError:
+                    needs_build = True
+            if needs_build:
                 package_phone.main()
+                self._validate_archive(archive_path)
                 self._archive_built = True
         return archive_path
 
@@ -586,7 +624,8 @@ class AdbProvisioner:
                 f"Worker ready at {base_url}",
                 on_stage_change,
             )
-        except (EdgeError, OSError, subprocess.SubprocessError) as err:
+        except Exception as err:
+            print(f"error: provisioning {serial} failed: {err}", file=sys.stderr)
             if local_port is not None and not keep_forward_on_exit:
                 self._adb(serial, ["forward", "--remove", f"tcp:{local_port}"])
                 self.port_allocator.release(serial)

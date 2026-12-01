@@ -8,12 +8,13 @@ from pathlib import Path
 
 from . import recorder, server
 from .client import Client
-from .config import Config, EdgeError, atomic_json, read_key
+from .config import Config, EdgeError, atomic_json, get_output_dir, read_key
 from .models import import_transferred, manifest, select_for_memory
 from .preflight import collect
 
 STAGES = ("Device", "Environment", "Model", "Local inference", "Authenticated API", "Diagnostics")
-REPORT = Path("output/day1-smoke.json")
+_DEFAULT_REPORT = Path("output/day1-smoke.json")
+REPORT = _DEFAULT_REPORT
 
 
 def run(profile=None, transfer_dir=None, lan=None, keep_running=False):
@@ -121,10 +122,11 @@ def main():
     )
     args = parser.parse_args()
     results = run(args.model, args.import_from, args.lan, args.keep_running)
+    report_path = get_output_dir() / "day1-smoke.json" if REPORT == _DEFAULT_REPORT else REPORT
     try:
-        REPORT.parent.mkdir(exist_ok=True)
-        results["Diagnostics"] = {"status": "PASS", "file": str(REPORT)}
-        atomic_json(REPORT, results)
+        report_path.parent.mkdir(parents=True, exist_ok=True)
+        results["Diagnostics"] = {"status": "PASS", "file": str(report_path)}
+        atomic_json(report_path, results)
     except OSError:
         results["Diagnostics"] = {"status": "FAIL", "diagnostic": "Could not save results"}
     for stage, result in results.items():
