@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import logging
 import re
 import shlex
 import socket
@@ -29,6 +30,11 @@ from .scheduler import resolve_model_profile
 
 SERIAL_RE = re.compile(r"^[A-Za-z0-9._:-]+$")
 DEFAULT_REMOTE_PORT = 8081
+BOOTSTRAP_MAX_ATTEMPTS = 3
+BOOTSTRAP_BACKOFF_SECONDS = (2.0, 5.0)
+KEYCODE_ENTER = "66"
+
+logger = logging.getLogger(__name__)
 
 
 class ProvisioningStage(StrEnum):
@@ -40,10 +46,16 @@ class ProvisioningStage(StrEnum):
     STARTING_WORKER = "STARTING_WORKER"
     FORWARDING_PORT = "FORWARDING_PORT"
     AWAITING_BOOTSTRAP = "AWAITING_BOOTSTRAP"
+    BOOTSTRAP_FAILED = "BOOTSTRAP_FAILED"
     HEALTH_CHECKING = "HEALTH_CHECKING"
     READY = "READY"
     FAILED = "FAILED"
     STOPPED = "STOPPED"
+
+
+def encode_adb_input_text(command: str) -> str:
+    """Encode literal spaces as %s for `adb shell input text` without double-encoding."""
+    return "%s".join(segment.replace(" ", "%s") for segment in command.split("%s"))
 
 
 @dataclass
@@ -398,6 +410,97 @@ class AdbProvisioner:
 
     def health_check(self, serial: str, local_port: int) -> tuple[bool, str]:
         return self.health_probe(local_port, 3.0)
+
+    def inject_bootstrap_command(self, serial: str, command: str) -> tuple[bool, str]:
+        """Foreground Termux (best-effort) and inject `%s`-escaped command + KEYCODE_ENTER."""
+        serial = validate_serial(serial)
+        self._adb(
+            serial,
+            [
+                "shell",
+                "monkey",
+                "-p",
+                "com.termux",
+                "-c",
+                "android.intent.category.LAUNCHER",
+                "1",
+            ],
+        )
+        encoded = encode_adb_input_text(command)
+        text_proc = self._adb(serial, ["shell", "input", "text", encoded])
+        if text_proc.returncode != 0:
+            err = text_proc.stderr.strip() or f"exit {text_proc.returncode}"
+            return False, f"adb input text failed: {err}"
+        enter_proc = self._adb(serial, ["shell", "input", "keyevent", KEYCODE_ENTER])
+        if enter_proc.returncode != 0:
+            err = enter_proc.stderr.strip() or f"exit {enter_proc.returncode}"
+            return False, f"adb keyevent {KEYCODE_ENTER} failed: {err}"
+        return True, "Injected bootstrap command into Termux"
+
+    def attempt_bootstrap_injection(
+        self,
+        serial: str,
+        command: str,
+        local_port: int,
+        *,
+        sleep_fn: Callable[[float], object] = time.sleep,
+        on_stage_change: StageCallback | None = None,
+    ) -> WorkerProvisionState:
+        """Try Termux bootstrap injection up to BOOTSTRAP_MAX_ATTEMPTS with backoff."""
+        serial = validate_serial(serial)
+        with self._lock:
+            state = self._states.get(serial) or WorkerProvisionState(
+                serial=serial,
+                simulated=False,
+                stage=ProvisioningStage.AWAITING_BOOTSTRAP,
+                execution_mode="fdroid_bootstrap",
+                local_port=local_port,
+                base_url=f"http://127.0.0.1:{local_port}",
+                bootstrap_command=command,
+            )
+
+        last_reason = "Worker did not become healthy"
+        for attempt in range(1, BOOTSTRAP_MAX_ATTEMPTS + 1):
+            ok_inject, inject_msg = self.inject_bootstrap_command(serial, command)
+            if ok_inject:
+                ok_health, health_msg = self.health_check(serial, local_port)
+                if ok_health:
+                    return self._emit(
+                        state,
+                        ProvisioningStage.READY,
+                        f"Worker ready at {state.base_url}",
+                        on_stage_change,
+                        error=None,
+                    )
+                last_reason = health_msg
+            else:
+                last_reason = inject_msg
+
+            logger.warning(
+                "Bootstrap attempt %d/%d failed for %s: %s",
+                attempt,
+                BOOTSTRAP_MAX_ATTEMPTS,
+                serial,
+                last_reason,
+            )
+            if attempt < BOOTSTRAP_MAX_ATTEMPTS:
+                backoff = BOOTSTRAP_BACKOFF_SECONDS[
+                    min(attempt - 1, len(BOOTSTRAP_BACKOFF_SECONDS) - 1)
+                ]
+                sleep_fn(backoff)
+
+        reason = (
+            f"Bootstrap command failed after {BOOTSTRAP_MAX_ATTEMPTS} attempts "
+            f"({last_reason}). Run manually in Termux: {command}"
+        )
+        return self._emit(
+            state,
+            ProvisioningStage.BOOTSTRAP_FAILED,
+            reason,
+            on_stage_change,
+            error=reason,
+            bootstrap_command=command,
+        )
 
     def _poll_health(self, serial: str, local_port: int) -> tuple[bool, str]:
         deadline = time.monotonic() + self.health_timeout

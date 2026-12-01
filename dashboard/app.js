@@ -1249,7 +1249,10 @@ function renderCluster(snap) {
       const prov = provisions[dev.device_id];
       if (prov) {
         const provBadge = document.createElement('span');
-        provBadge.className = `mode-badge ${prov.stage === 'READY' ? 'real' : (prov.stage === 'FAILED' ? 'sim' : '')}`;
+        const badgeTone = prov.stage === 'READY'
+          ? 'real'
+          : ((prov.stage === 'FAILED' || prov.stage === 'BOOTSTRAP_FAILED') ? 'sim' : '');
+        provBadge.className = `mode-badge ${badgeTone}`;
         provBadge.textContent = prov.stage;
         badges.appendChild(provBadge);
       }
@@ -1257,10 +1260,11 @@ function renderCluster(snap) {
       card.append(header, details);
       if (prov) {
         const provLine = document.createElement('div');
-        provLine.className = prov.stage === 'FAILED' ? 'cluster-compat-warn' : 'muted';
+        const isErr = prov.stage === 'FAILED' || prov.stage === 'BOOTSTRAP_FAILED';
+        provLine.className = isErr ? 'cluster-compat-warn' : 'muted';
         const msgText = (prov.message || prov.stage).replace(/\s+at\s+https?:\/\/\S+$/i, '');
         provLine.append(document.createTextNode(msgText));
-        if (prov.base_url && prov.stage !== 'FAILED') {
+        if (prov.base_url && !isErr) {
           provLine.append(document.createTextNode(' · '));
           const apiLink = document.createElement('a');
           apiLink.href = `${prov.base_url}/health`;
@@ -1283,14 +1287,18 @@ function renderCluster(snap) {
 
   const bsBox = el('cluster-bootstrap-box');
   if (bsBox) {
-    const awaiting = Object.values(provisions).filter(p => p.stage === 'AWAITING_BOOTSTRAP' && p.bootstrap_command);
+    const awaiting = Object.values(provisions).filter(
+      p => (p.stage === 'AWAITING_BOOTSTRAP' || p.stage === 'BOOTSTRAP_FAILED') && p.bootstrap_command
+    );
     bsBox.replaceChildren();
     bsBox.hidden = awaiting.length === 0;
     for (const p of awaiting) {
       const row = document.createElement('div');
       row.className = 'cluster-bootstrap-row';
       const label = document.createElement('span');
-      label.textContent = `${p.serial}: Run in Termux on the phone: `;
+      label.textContent = p.stage === 'BOOTSTRAP_FAILED'
+        ? `${p.serial}: Auto-bootstrap failed — run manually in Termux: `
+        : `${p.serial}: Run in Termux on the phone: `;
       const code = document.createElement('code');
       code.textContent = p.bootstrap_command;
       const copyBtn = document.createElement('button');
