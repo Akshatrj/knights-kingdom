@@ -22,14 +22,13 @@ import {
       </p>
 
       <div class="release-meta-bar" aria-live="polite">
-        <span class="badge badge-accent mono" id="release-version" hidden></span>
-        <span class="badge mono" id="release-size" hidden></span>
+        <span class="badge badge-accent mono" id="release-version">v0.1.3</span>
+        <span class="badge mono" id="release-size">17.8 MB</span>
         <a
           id="release-notes-link"
-          href={RELEASES_PAGE_URL}
+          href="https://github.com/Akshatrj/knights-kingdom/releases/tag/v0.1.3"
           target="_blank"
           rel="noopener noreferrer"
-          hidden
         >
           View release notes on GitHub
         </a>
@@ -61,7 +60,7 @@ import {
           <div class="checksum-panel">
             <div class="checksum-row">
               <span class="checksum-label">SHA-256 ({DMG_FILENAME}):</span>
-              <code class="checksum-value mono" id="release-checksum">Checking release notes…</code>
+              <code class="checksum-value mono" id="release-checksum">e79c8588536449c968174efb04098af57e20ea69b9cc48d002dccd3bff4db24f</code>
             </div>
             <div class="checksum-actions">
               <a class="btn btn-secondary" href={STATIC_SHA256_URL}>
@@ -102,6 +101,16 @@ import {
         <summary>Release notes</summary>
         <div id="release-notes-body" class="release-notes-body"></div>
       </details>
+      <article class="card" style="margin-top: 1.5rem;">
+        <h2>What’s New in v0.1.3</h2>
+        <ul>
+          <li>Unified <strong>Junkyard AI</strong> branding across the desktop Command Center and documentation.</li>
+          <li>Real-time token-by-token SSE chat streaming with Stop button and full markdown rendering (headings, horizontal rules, nested lists, blockquotes, and code blocks).</li>
+          <li>Green connected status dot with blinking animation during active generation.</li>
+          <li>4 selectable light-mode color palettes (<code>Paper</code>, <code>Studio</code>, <code>Mist</code>, <code>Sage</code>).</li>
+          <li>Hands-free Termux auto-bootstrap with 15s startup cooldown and bounded retries.</li>
+        </ul>
+      </article>
     </div>
   </section>
 

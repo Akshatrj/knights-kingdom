@@ -94,11 +94,18 @@ function applyReleaseToDom(release: ParsedRelease): void {
   }
 }
 
+const FALLBACK_RELEASE: ParsedRelease = {
+  tagName: 'v0.1.3',
+  htmlUrl: 'https://github.com/Akshatrj/knights-kingdom/releases/tag/v0.1.3',
+  dmgUrl: 'https://github.com/Akshatrj/knights-kingdom/releases/latest/download/Junkyard-Command-Center-arm64.dmg',
+  dmgSizeBytes: 18680580,
+  sha256: 'e79c8588536449c968174efb04098af57e20ea69b9cc48d002dccd3bff4db24f',
+  sha256Url: 'https://github.com/Akshatrj/knights-kingdom/releases/latest/download/Junkyard-Command-Center-arm64.dmg.sha256',
+  body: '',
+};
+
 function applyFallbackToDom(): void {
-  const checksumEl = document.getElementById('release-checksum');
-  if (checksumEl) {
-    checksumEl.textContent = 'Checksum not yet published (see .sha256 download below)';
-  }
+  applyReleaseToDom(FALLBACK_RELEASE);
 }
 
 function readCachedRelease(): ParsedRelease | null {
