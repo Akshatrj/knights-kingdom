@@ -1,4 +1,4 @@
-# Junkyard Edge AI
+# Junkyard AI
 
 Turn an unrooted Realme 6 Pro into a private, CPU-first language-model server.
 **Current evidence: Mac software flow and simulation only. No Realme inference has been validated.**

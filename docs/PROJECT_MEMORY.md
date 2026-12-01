@@ -1,4 +1,4 @@
-# Junkyard Edge AI — Project Memory & Handoff
+# Junkyard AI — Project Memory & Handoff
 
 **Snapshot date:** 23 November 2026 (IST)
 
@@ -8,7 +8,7 @@
 
 ## 1. Read this first: the project in 60 seconds
 
-**Junkyard Edge AI** aims to turn an old/disused Android smartphone into a useful **offline, locally hosted AI compute node**. Instead of buying new hardware or sending prompts to the cloud, the project repurposes a **Realme 6 Pro** to run a quantized language model locally and, when safely enabled, provide an authenticated API that another device can call. It should show **real, reproducible measurements** of inference performance, memory, reliability, and eventually energy/thermal trade-offs.
+**Junkyard AI** aims to turn an old/disused Android smartphone into a useful **offline, locally hosted AI compute node**. Instead of buying new hardware or sending prompts to the cloud, the project repurposes a **Realme 6 Pro** to run a quantized language model locally and, when safely enabled, provide an authenticated API that another device can call. It should show **real, reproducible measurements** of inference performance, memory, reliability, and eventually energy/thermal trade-offs.
 
 The academic inspiration is *Junkyard Computing: Repurposing Discarded Smartphones to Minimize Carbon* (Switzer et al., ASPLOS 2023; DOI: https://doi.org/10.1145/3575693.3575710). That research demonstrates the broader reuse/cloudlet concept; it does **not** automatically prove the current project saves a particular amount of carbon or runs an LLM successfully on this phone.
 
@@ -18,7 +18,7 @@ The academic inspiration is *Junkyard Computing: Repurposing Discarded Smartphon
 
 | Item | Known context |
 | --- | --- |
-| Project name | Junkyard Edge AI / Junkyard Computing-inspired project |
+| Project name | Junkyard AI / Junkyard Computing-inspired project |
 | Working repository | https://github.com/Akshatrj/knights-kingdom |
 | Last reported working branch | `codex/realme6pro-mvp` |
 | Desired integration branch | `main` — owner explicitly requested tested, completed work to be pushed/merged |
@@ -177,4 +177,4 @@ Then inspect model manifest, downloader, server scripts, client, `edge/recorder.
 
 ### Exact instruction to a new collaborator
 
-> **Continue the existing Junkyard Edge AI project at `Akshatrj/knights-kingdom`. Start by auditing the actual repository, branches, uncommitted work, and tests. Preserve working Termux/llama.cpp functionality and Flight Recorder changes. Prioritize verified Qwen3 1.7B inference on the Realme 6 Pro, authenticated API access, truthful telemetry, and USB deployment; follow with the 3B model, safe benchmarking/Auto-Tune, and only then an optional Android APK. Keep REAL_DEVICE, MAC_LOCAL, and SIMULATED separate; never fabricate hashes, performance, or success. Do not implement Sernixa governance features. Push/merge only completed, tested work to the intended `main` after checking its current state, and report exact evidence plus every remaining unverified item.**
+> **Continue the existing Junkyard AI project at `Akshatrj/knights-kingdom`. Start by auditing the actual repository, branches, uncommitted work, and tests. Preserve working Termux/llama.cpp functionality and Flight Recorder changes. Prioritize verified Qwen3 1.7B inference on the Realme 6 Pro, authenticated API access, truthful telemetry, and USB deployment; follow with the 3B model, safe benchmarking/Auto-Tune, and only then an optional Android APK. Keep REAL_DEVICE, MAC_LOCAL, and SIMULATED separate; never fabricate hashes, performance, or success. Do not implement Sernixa governance features. Push/merge only completed, tested work to the intended `main` after checking its current state, and report exact evidence plus every remaining unverified item.**

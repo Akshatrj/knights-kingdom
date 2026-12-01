@@ -2,7 +2,7 @@
 
 ## Software Architecture (No Artificial Limits)
 
-The Junkyard Edge AI cluster stack (`edge/discovery.py`, `edge/scheduler.py`, `edge/cluster.py`, and the dashboard Command Center) uses unbounded dynamic collections (`list`, `dict`, `set`) throughout:
+The Junkyard AI cluster stack (`edge/discovery.py`, `edge/scheduler.py`, `edge/cluster.py`, and the dashboard Command Center) uses unbounded dynamic collections (`list`, `dict`, `set`) throughout:
 
 - **Discovery (`DeviceInventory`):** Aggregates an arbitrary number of devices from `AdbDiscoveryBackend`, `MockDiscoveryBackend`, or additional backends without any fixed device count.
 - **Selection (`ClusterManager`):** Maintains three distinct groups—**Available Devices**, **Selected Devices**, and **Active Workers**—for any subset of devices (`1..N`). Unselected or excluded devices never receive staged models or inference tasks.

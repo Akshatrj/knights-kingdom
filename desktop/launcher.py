@@ -51,7 +51,7 @@ def wait_for_server(port: int, timeout: float = 10.0) -> dict:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Junkyard Edge AI — Desktop Command Center")
+    parser = argparse.ArgumentParser(description="Junkyard AI — Desktop Command Center")
     parser.add_argument(
         "--headless-smoke",
         action="store_true",
@@ -113,7 +113,7 @@ def main(argv: list[str] | None = None) -> int:
             return 1
 
         window = webview.create_window(
-            "Junkyard Edge AI — Command Center",
+            "Junkyard AI — Command Center",
             f"http://127.0.0.1:{port}",
             width=1280,
             height=840,

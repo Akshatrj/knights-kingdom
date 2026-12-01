@@ -1,4 +1,4 @@
-# Junkyard Edge AI — macOS Apple Silicon Desktop App
+# Junkyard AI — macOS Apple Silicon Desktop App
 
 ## Running Locally from Source
 

@@ -25,7 +25,7 @@ public final class InferenceService extends Service {
                 CHANNEL, "On-device inference", NotificationManager.IMPORTANCE_LOW));
         startForeground(1, new Notification.Builder(this, CHANNEL)
                 .setSmallIcon(android.R.drawable.stat_notify_sync)
-                .setContentTitle("Junkyard Edge AI").setContentText("On-device server").build());
+                .setContentTitle("Junkyard AI").setContentText("On-device server").build());
         String profile = intent.getStringExtra("profile");
         String host = intent.getBooleanExtra("lan", false) ? "0.0.0.0" : "127.0.0.1";
         status = "Validating model";

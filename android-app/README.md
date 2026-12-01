@@ -1,4 +1,4 @@
-# Junkyard Edge Android app feasibility module
+# Junkyard AI Android app feasibility module
 
 Isolated Java Android project, ARM64, API 29 minimum, API 35 compile/target. Uses the same
 pinned GGUF manifest as the Termux profile, Android’s file picker, background transfer and

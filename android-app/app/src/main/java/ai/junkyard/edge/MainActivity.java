@@ -34,7 +34,7 @@ public final class MainActivity extends Activity {
         content.setPadding(32, 28, 32, 28);
         scroll.addView(content);
         setContentView(scroll);
-        text("Junkyard Edge AI", 27);
+        text("Junkyard AI", 27);
         text("Device check", 21);
         boolean arm = Arrays.asList(Build.SUPPORTED_ABIS).contains("arm64-v8a");
         text(Build.MODEL + " · Android " + Build.VERSION.RELEASE + " · "
