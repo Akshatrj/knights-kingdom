@@ -1262,16 +1262,21 @@ function renderCluster(snap) {
         const provLine = document.createElement('div');
         const isErr = prov.stage === 'FAILED' || prov.stage === 'BOOTSTRAP_FAILED';
         provLine.className = isErr ? 'cluster-compat-warn' : 'muted';
-        const msgText = (prov.message || prov.stage).replace(/\s+at\s+https?:\/\/\S+$/i, '');
-        provLine.append(document.createTextNode(msgText));
-        if (prov.base_url && !isErr) {
-          provLine.append(document.createTextNode(' · '));
-          const apiLink = document.createElement('a');
-          apiLink.href = `${prov.base_url}/health`;
-          apiLink.target = '_blank';
-          apiLink.rel = 'noopener noreferrer';
-          apiLink.textContent = `API: ${prov.base_url}/health`;
-          provLine.appendChild(apiLink);
+        if (prov.stage === 'AWAITING_BOOTSTRAP') {
+          provLine.className = 'muted cluster-progress-line';
+          provLine.textContent = 'Setting up this device automatically…';
+        } else {
+          const msgText = (prov.message || prov.stage).replace(/\s+at\s+https?:\/\/\S+$/i, '');
+          provLine.append(document.createTextNode(msgText));
+          if (prov.base_url && !isErr) {
+            provLine.append(document.createTextNode(' · '));
+            const apiLink = document.createElement('a');
+            apiLink.href = `${prov.base_url}/health`;
+            apiLink.target = '_blank';
+            apiLink.rel = 'noopener noreferrer';
+            apiLink.textContent = `API: ${prov.base_url}/health`;
+            provLine.appendChild(apiLink);
+          }
         }
         card.appendChild(provLine);
       }
@@ -1287,18 +1292,17 @@ function renderCluster(snap) {
 
   const bsBox = el('cluster-bootstrap-box');
   if (bsBox) {
-    const awaiting = Object.values(provisions).filter(
-      p => (p.stage === 'AWAITING_BOOTSTRAP' || p.stage === 'BOOTSTRAP_FAILED') && p.bootstrap_command
+    const failedBootstrap = Object.values(provisions).filter(
+      p => p.stage === 'BOOTSTRAP_FAILED' && p.bootstrap_command
     );
     bsBox.replaceChildren();
-    bsBox.hidden = awaiting.length === 0;
-    for (const p of awaiting) {
+    bsBox.hidden = failedBootstrap.length === 0;
+    for (const p of failedBootstrap) {
       const row = document.createElement('div');
       row.className = 'cluster-bootstrap-row';
       const label = document.createElement('span');
-      label.textContent = p.stage === 'BOOTSTRAP_FAILED'
-        ? `${p.serial}: Auto-bootstrap failed — run manually in Termux: `
-        : `${p.serial}: Run in Termux on the phone: `;
+      label.textContent =
+        `We couldn't set ${p.serial} up automatically. Copy this one-time command and paste it into Termux on the phone:`;
       const code = document.createElement('code');
       code.textContent = p.bootstrap_command;
       const copyBtn = document.createElement('button');
@@ -1311,6 +1315,12 @@ function renderCluster(snap) {
       });
       row.append(label, code, copyBtn);
       bsBox.appendChild(row);
+      if (p.error) {
+        const reasonEl = document.createElement('div');
+        reasonEl.className = 'muted';
+        reasonEl.textContent = `Reason: ${p.error}`;
+        bsBox.appendChild(reasonEl);
+      }
     }
   }
 

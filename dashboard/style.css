@@ -1793,3 +1793,7 @@ td {
 .cluster-add-path-input {
   flex: 1 1 20rem;
 }
+.cluster-progress-line::before {
+  content: '⟳ ';
+  display: inline-block;
+}
