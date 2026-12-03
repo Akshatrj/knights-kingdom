@@ -10,6 +10,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from . import recorder
 from .client import NoRedirect
 from .config import EdgeError
+from .rpc_constants import COORDINATOR_PORT
 from .streaming import post_stream
 
 INFERENCE_PATHS = {
@@ -68,7 +69,8 @@ class Handler(BaseHTTPRequestHandler):
             if not self.path.startswith("/") or self.path.startswith("//"):
                 self.send_error(400)
                 return
-            url = self.server.backend + self.path
+            backend = get_active_inference_base_url(self.server)
+            url = backend + self.path
             streaming = inference and requests_stream(body)
             if streaming:
                 response_context = post_stream(
@@ -207,12 +209,36 @@ class Handler(BaseHTTPRequestHandler):
 def build_server(backend, context=None, host="127.0.0.1", port=0, timeout=180):
     server = ThreadingHTTPServer((host, port), Handler)
     server.daemon_threads = True
+    server.backend_lock = threading.Lock()
+    server.default_backend = backend
     server.backend = backend
     server.timeout = timeout
     server.opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
     server.telemetry = recorder.device_telemetry(context)
     server.context = server.telemetry.context if server.telemetry else (context or {})
     return server
+
+
+def get_active_inference_base_url(server):
+    """Return http://127.0.0.1:8083 when RPC cluster is active/ready, else single-phone backend."""
+    rpc = getattr(server, "rpc_cluster", None)
+    if rpc is not None and rpc.status().get("state") == "ready":
+        return f"http://127.0.0.1:{COORDINATOR_PORT}"
+    lock = getattr(server, "backend_lock", None)
+    if lock is not None:
+        with lock:
+            return server.backend
+    return server.backend
+
+
+def set_backend(server, backend):
+    """Thread-safely switch the gateway upstream backend URL."""
+    lock = getattr(server, "backend_lock", None)
+    if lock is not None:
+        with lock:
+            server.backend = backend
+    else:
+        server.backend = backend
 
 
 def start(server):

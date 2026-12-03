@@ -314,7 +314,10 @@ async function refresh() {
     // Sidebar status
     const modelStr = s.connected ? s.model : 'Model unavailable';
     show('model', modelStr);
-    show('connection', s.connected ? 'Connected' : 'Disconnected');
+    const connLabel = s.connected
+      ? (s.worker_label ? `Connected · ${s.worker_label}` : 'Connected')
+      : 'Disconnected';
+    show('connection', connLabel);
 
     if (statusDot) {
       statusDot.className = 'status-dot ' + (s.simulated ? 'simulated' : (s.connected ? 'online is-connected' : 'offline'));
@@ -327,7 +330,13 @@ async function refresh() {
 
     const modeText = el('mode');
     if (modeText) {
-      modeText.textContent = s.simulated ? 'Simulated preview · No device measurements' : 'Live endpoint · ' + (executionMode === 'UNKNOWN' ? 'Mode unverified' : executionMode);
+      if (s.simulated) {
+        modeText.textContent = 'Simulated preview · No device measurements';
+      } else if (s.worker_label) {
+        modeText.textContent = `${s.worker_label} · ${executionMode}`;
+      } else {
+        modeText.textContent = 'Live endpoint · ' + (executionMode === 'UNKNOWN' ? 'Mode unverified' : executionMode);
+      }
     }
 
     // AI Server Grouped Metrics (Requirement 3 & 4)
@@ -1950,3 +1959,340 @@ renderCluster = function (snap) {
 setInterval(() => {
   if (location.hash === '#cluster' && !clusterFastPoll) refreshCluster();
 }, 4000);
+
+/* ─── Multi-Phone RPC Cluster UI ─── */
+let rpcBearerToken = null;
+let rpcDevicesCache = [];
+let rpcMacMemory = { safe_mib: 0, avail_mib: 0, total_mib: 0 };
+let rpcModelsCache = [];
+let rpcPollTimer = null;
+
+async function getRpcBearerToken() {
+  if (rpcBearerToken) return rpcBearerToken;
+  const res = await fetch('/api/session-token', { cache: 'no-store' });
+  if (!res.ok) throw new Error('Unable to obtain local session token');
+  const data = await res.json();
+  rpcBearerToken = data.token;
+  return rpcBearerToken;
+}
+
+async function rpcApi(path, method = 'GET', body = null) {
+  const token = await getRpcBearerToken();
+  const opts = {
+    method,
+    headers: {
+      Authorization: `Bearer ${token}`,
+    },
+  };
+  if (body !== null) {
+    opts.headers['Content-Type'] = 'application/json';
+    opts.body = JSON.stringify(body);
+  }
+  const res = await fetch(path, opts);
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+  return data;
+}
+
+function updateRpcRamMeter() {
+  const fill = el('rpc-ram-meter-fill');
+  const label = el('rpc-ram-meter-text');
+  if (!fill || !label) return;
+
+  const checkedSerials = new Set(
+    [...document.querySelectorAll('.rpc-dev-check:checked')].map(cb => cb.value)
+  );
+  const includeMac = Boolean(el('rpc-include-mac-gpu')?.checked);
+  let safeMib = includeMac ? (rpcMacMemory.safe_mib || 0) : 0;
+  for (const dev of rpcDevicesCache) {
+    if (checkedSerials.has(dev.serial) && !dev.insufficient_ram) {
+      safeMib += dev.safe_ram_mib || 0;
+    }
+  }
+
+  const selOpt = el('rpc-model-select')?.selectedOptions[0];
+  const modelMib = Number(selOpt?.dataset?.sizeMib || 0);
+  const reqMib = modelMib > 0 ? modelMib + 600 + 450 : 0;
+  const pct = safeMib > 0 ? Math.min(100, Math.round((reqMib / safeMib) * 100)) : 0;
+  fill.style.width = `${pct}%`;
+  fill.classList.toggle('over', reqMib > safeMib && safeMib > 0);
+  label.textContent = `${reqMib} MiB req / ${safeMib} MiB safe`;
+}
+
+function renderRpcDevices() {
+  const list = el('rpc-device-list');
+  if (!list) return;
+  list.replaceChildren();
+
+  const includeMac = Boolean(el('rpc-include-mac-gpu')?.checked);
+  const checked = rpcDevicesCache.filter(d => !d.insufficient_ram);
+  let totalSafe = includeMac ? (rpcMacMemory.safe_mib || 0) : 0;
+  for (const d of checked) totalSafe += d.safe_ram_mib || 0;
+
+  if (includeMac) {
+    const macRow = document.createElement('div');
+    macRow.className = 'cluster-device-card';
+    const pct = totalSafe > 0 ? Math.round(((rpcMacMemory.safe_mib || 0) / totalSafe) * 100) : 0;
+    macRow.textContent = `MTL0 · Mac GPU · Safe ${rpcMacMemory.safe_mib || 0} MiB · Split ${pct}%`;
+    list.appendChild(macRow);
+  }
+
+  rpcDevicesCache.forEach((dev, idx) => {
+    const card = document.createElement('div');
+    card.className = 'cluster-device-card';
+    card.setAttribute('role', 'listitem');
+
+    const header = document.createElement('div');
+    header.className = 'cluster-device-header';
+
+    const label = document.createElement('label');
+    label.className = 'cluster-checkbox-label';
+    const cb = document.createElement('input');
+    cb.type = 'checkbox';
+    cb.className = 'rpc-dev-check';
+    cb.value = dev.serial;
+    cb.disabled = Boolean(dev.insufficient_ram);
+    cb.checked = !dev.insufficient_ram;
+    if (dev.insufficient_ram) {
+      cb.title = dev.reason || 'Insufficient safe RAM (< 512 MiB)';
+    }
+    cb.addEventListener('change', updateRpcRamMeter);
+
+    const name = document.createElement('strong');
+    name.textContent = `${dev.model} (${dev.serial})`;
+    label.append(cb, name);
+
+    const badges = document.createElement('div');
+    badges.className = 'cluster-badges';
+
+    const rpcBadge = document.createElement('span');
+    rpcBadge.className = 'mode-badge';
+    rpcBadge.textContent = `RPC${idx}`;
+    badges.appendChild(rpcBadge);
+
+    const dot = document.createElement('span');
+    dot.className = 'rpc-ready-dot' + (dev.remote_port ? ' online' : '');
+    dot.title = dev.remote_port ? `Worker listening on ${dev.remote_port}` : 'Worker not started';
+    badges.appendChild(dot);
+
+    header.append(label, badges);
+
+    const meta = document.createElement('div');
+    meta.className = 'muted';
+    const pct = !dev.insufficient_ram && totalSafe > 0
+      ? Math.round(((dev.safe_ram_mib || 0) / totalSafe) * 100)
+      : 0;
+    const storageWarn = dev.free_storage_mib !== null && dev.free_storage_mib < 4096
+      ? ` · Low storage (${dev.free_storage_mib} MiB < 4096 MiB)`
+      : (dev.free_storage_mib !== null ? ` · Storage ${dev.free_storage_mib} MiB` : '');
+    meta.textContent = `Avail ${dev.mem_available_mib} MiB · Safe ${dev.safe_ram_mib} MiB · Split ${pct}%${storageWarn}`;
+
+    card.append(header, meta);
+    list.appendChild(card);
+  });
+  updateRpcRamMeter();
+}
+
+function renderRpcModels() {
+  const select = el('rpc-model-select');
+  const kvBadge = el('rpc-kv-badge');
+  if (!select) return;
+  select.replaceChildren();
+  for (const m of rpcModelsCache) {
+    const opt = document.createElement('option');
+    opt.value = m.path;
+    opt.textContent = `${m.name} (${m.size_mib} MiB, ${m.kind})`;
+    opt.disabled = !m.launchable;
+    if (!m.launchable && m.reason) opt.title = m.reason;
+    opt.dataset.sizeMib = String(m.size_mib || 0);
+    opt.dataset.kvMode = m.kv_estimate_mode || 'exact';
+    select.appendChild(opt);
+  }
+  const sel = select.selectedOptions[0];
+  if (kvBadge) {
+    const mode = sel?.dataset?.kvMode;
+    kvBadge.hidden = !(mode === 'conservative' || mode === 'flat_fallback');
+    kvBadge.textContent = mode === 'conservative' ? 'conservative KV' : 'approximate KV';
+  }
+  updateRpcRamMeter();
+}
+
+async function refreshRpcClusterData() {
+  try {
+    const [devData, modData, stData] = await Promise.all([
+      rpcApi('/api/cluster/devices'),
+      rpcApi('/api/cluster/models'),
+      rpcApi('/api/cluster/status'),
+    ]);
+    rpcDevicesCache = devData.devices || [];
+    rpcMacMemory = devData.mac_memory || { safe_mib: 0 };
+    rpcModelsCache = modData.models || [];
+    renderRpcDevices();
+    renderRpcModels();
+    renderRpcStatus(stData);
+  } catch (err) {
+    const errBox = el('rpc-error-box');
+    if (errBox) {
+      errBox.textContent = err.message;
+      errBox.hidden = false;
+    }
+  }
+}
+
+let prevRpcState = null;
+
+function renderRpcStatus(st) {
+  const statusEl = el('rpc-status-text');
+  const errBox = el('rpc-error-box');
+  const banner = el('rpc-commit-banner');
+  const badge = el('rpc-active-badge');
+  if (banner) {
+    if (st.commit_override) {
+      banner.textContent = `Commit override active (${st.commit_override}): Mac and phones must run matching commit.`;
+      banner.hidden = false;
+    } else {
+      banner.hidden = true;
+    }
+  }
+  if (badge) badge.hidden = !st.rpc_active;
+  if (statusEl) {
+    const nPhones = (st.topology || []).length;
+    if (st.state === 'loading_tensors') {
+      statusEl.textContent = `Uploading tensors across ${nPhones} phone(s)… (${st.elapsed_s}s, attempt ${st.attempt})`;
+    } else if (st.state === 'ready') {
+      statusEl.textContent = `Ready (${st.elapsed_s}s, attempt ${st.attempt})`;
+    } else {
+      statusEl.textContent = `${st.state || 'idle'}`;
+    }
+  }
+  if (errBox) {
+    if (st.state === 'error' && st.error) {
+      errBox.textContent = st.error;
+      errBox.hidden = false;
+    } else {
+      errBox.hidden = true;
+    }
+  }
+
+  const transitioned = st.state !== prevRpcState;
+  prevRpcState = st.state;
+  if (transitioned && (st.state === 'ready' || st.state === 'idle')) {
+    refresh();
+  }
+
+  if (st.state === 'ready' && rpcPollTimer) {
+    clearInterval(rpcPollTimer);
+    rpcPollTimer = null;
+    location.hash = '#home';
+  }
+}
+
+function bindRpcClusterControls() {
+  const modeSingle = el('mode-single-btn');
+  const modeRpc = el('mode-rpc-btn');
+  const rpcPanel = el('rpc-cluster-panel');
+  const singlePanel = el('single-phone-panel');
+  if (!modeSingle || !modeRpc || !rpcPanel || !singlePanel) return;
+
+  modeSingle.addEventListener('click', () => {
+    modeSingle.classList.add('active');
+    modeSingle.setAttribute('aria-selected', 'true');
+    modeRpc.classList.remove('active');
+    modeRpc.setAttribute('aria-selected', 'false');
+    rpcPanel.hidden = true;
+    singlePanel.hidden = false;
+  });
+
+  modeRpc.addEventListener('click', () => {
+    modeRpc.classList.add('active');
+    modeRpc.setAttribute('aria-selected', 'true');
+    modeSingle.classList.remove('active');
+    modeSingle.setAttribute('aria-selected', 'false');
+    rpcPanel.hidden = false;
+    singlePanel.hidden = true;
+    refreshRpcClusterData();
+  });
+
+  el('rpc-refresh-btn')?.addEventListener('click', refreshRpcClusterData);
+  el('rpc-include-mac-gpu')?.addEventListener('change', renderRpcDevices);
+  el('rpc-model-select')?.addEventListener('change', () => {
+    const kvBadge = el('rpc-kv-badge');
+    const sel = el('rpc-model-select')?.selectedOptions[0];
+    if (kvBadge) {
+      const mode = sel?.dataset?.kvMode;
+      kvBadge.hidden = !(mode === 'conservative' || mode === 'flat_fallback');
+    }
+    updateRpcRamMeter();
+  });
+
+  el('rpc-push-btn')?.addEventListener('click', async () => {
+    const first = [...document.querySelectorAll('.rpc-dev-check:checked')][0]?.value || rpcDevicesCache[0]?.serial;
+    if (!first) return;
+    try {
+      const res = await rpcApi('/api/cluster/push-worker', 'POST', { serial: first });
+      const box = el('rpc-push-box');
+      if (el('rpc-usb-cmd')) el('rpc-usb-cmd').textContent = res.usb_command || '';
+      if (el('rpc-net-cmd')) el('rpc-net-cmd').textContent = res.network_command || '';
+      if (box) box.hidden = false;
+    } catch (err) {
+      const errBox = el('rpc-error-box');
+      if (errBox) {
+        errBox.textContent = err.message;
+        errBox.hidden = false;
+      }
+    }
+  });
+
+  el('rpc-copy-usb')?.addEventListener('click', () => {
+    navigator.clipboard?.writeText(el('rpc-usb-cmd')?.textContent || '');
+  });
+  el('rpc-copy-net')?.addEventListener('click', () => {
+    navigator.clipboard?.writeText(el('rpc-net-cmd')?.textContent || '');
+  });
+
+  el('rpc-start-btn')?.addEventListener('click', async () => {
+    const serials = [...document.querySelectorAll('.rpc-dev-check:checked')].map(c => c.value);
+    const modelPath = el('rpc-model-select')?.value || '';
+    const ctxSize = Number(el('rpc-ctx-select')?.value || 2048);
+    const includeMac = Boolean(el('rpc-include-mac-gpu')?.checked);
+    try {
+      const st = await rpcApi('/api/cluster/start', 'POST', {
+        model_path: modelPath,
+        serials,
+        ctx_size: ctxSize,
+        include_mac_gpu: includeMac,
+      });
+      renderRpcStatus(st);
+      if (!rpcPollTimer) {
+        rpcPollTimer = setInterval(async () => {
+          try {
+            const cur = await rpcApi('/api/cluster/status');
+            renderRpcStatus(cur);
+            if (cur.state === 'error' || cur.state === 'idle') {
+              clearInterval(rpcPollTimer);
+              rpcPollTimer = null;
+            }
+          } catch (_) {}
+        }, 1200);
+      }
+    } catch (err) {
+      const errBox = el('rpc-error-box');
+      if (errBox) {
+        errBox.textContent = err.message;
+        errBox.hidden = false;
+      }
+    }
+  });
+
+  el('rpc-stop-btn')?.addEventListener('click', async () => {
+    if (rpcPollTimer) {
+      clearInterval(rpcPollTimer);
+      rpcPollTimer = null;
+    }
+    try {
+      const st = await rpcApi('/api/cluster/stop', 'POST', {});
+      renderRpcStatus(st);
+    } catch (_) {}
+  });
+}
+bindRpcClusterControls();

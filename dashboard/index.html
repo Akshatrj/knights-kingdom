@@ -311,6 +311,74 @@
 
       <!-- Screen: Cluster Command Center -->
       <section id="cluster" class="screen subpage" hidden aria-label="Cluster Command Center">
+        <div class="panel rpc-mode-bar">
+          <div class="rpc-mode-segmented" role="tablist" aria-label="Cluster Mode">
+            <button type="button" id="mode-single-btn" class="rpc-mode-btn active" role="tab" aria-selected="true">Single Phone</button>
+            <button type="button" id="mode-rpc-btn" class="rpc-mode-btn" role="tab" aria-selected="false">Multi-Phone Cluster</button>
+          </div>
+          <span id="rpc-active-badge" class="mode-badge" hidden>RPC CLUSTER ACTIVE</span>
+        </div>
+
+        <div id="rpc-cluster-panel" hidden>
+          <div id="rpc-commit-banner" class="cluster-compat-warn" hidden role="alert"></div>
+
+          <div class="panel">
+            <div class="cluster-toolbar">
+              <div class="cluster-btn-group">
+                <button type="button" id="rpc-refresh-btn" class="primary-btn">Refresh RPC Devices</button>
+                <label class="rpc-toggle-label">
+                  <input type="checkbox" id="rpc-include-mac-gpu" />
+                  <span>Include Mac GPU (MTL0)</span>
+                </label>
+              </div>
+              <div class="cluster-btn-group">
+                <select id="rpc-ctx-select" aria-label="Context size">
+                  <option value="2048" selected>ctx 2048</option>
+                  <option value="1024">ctx 1024</option>
+                </select>
+                <select id="rpc-model-select" aria-label="GGUF Model"></select>
+                <span id="rpc-kv-badge" class="mode-badge" hidden>approximate</span>
+              </div>
+            </div>
+
+            <div class="rpc-ram-meter-wrap" aria-live="polite">
+              <div class="rpc-ram-meter-label">
+                <span>Pooled Safe RAM</span>
+                <strong id="rpc-ram-meter-text">0 / 0 MiB</strong>
+              </div>
+              <div class="rpc-ram-meter-track">
+                <div id="rpc-ram-meter-fill" class="rpc-ram-meter-fill"></div>
+              </div>
+            </div>
+
+            <div id="rpc-device-list" class="cluster-device-list" role="list"></div>
+
+            <div class="cluster-toolbar">
+              <div class="cluster-btn-group">
+                <button type="button" id="rpc-start-btn" class="primary-btn">Start Cluster</button>
+                <button type="button" id="rpc-stop-btn" class="secondary-btn">Stop Cluster</button>
+                <button type="button" id="rpc-push-btn" class="secondary-btn">Push Join Script</button>
+              </div>
+              <span id="rpc-status-text" class="muted" aria-live="polite">Idle</span>
+            </div>
+
+            <div id="rpc-error-box" class="cluster-compat-warn" hidden role="alert"></div>
+            <div id="rpc-push-box" class="cluster-bootstrap-box" hidden>
+              <div class="cluster-bootstrap-row">
+                <strong>Primary USB Command:</strong>
+                <code id="rpc-usb-cmd"></code>
+                <button type="button" id="rpc-copy-usb" class="secondary-btn">Copy USB</button>
+              </div>
+              <div class="cluster-bootstrap-row">
+                <strong>Pinned Download Command:</strong>
+                <code id="rpc-net-cmd"></code>
+                <button type="button" id="rpc-copy-net" class="secondary-btn">Copy Pinned</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div id="single-phone-panel">
         <div class="metrics-grid grid-server" aria-label="Cluster Summary">
           <article class="metric-card">
             <span>Available Devices</span>
@@ -390,6 +458,7 @@
         <div class="panel">
           <h2 class="group-title">Active Workers</h2>
           <div id="cluster-workers-list" class="cluster-workers-list"></div>
+        </div>
         </div>
       </section>
     </main>

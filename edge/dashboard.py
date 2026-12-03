@@ -1,25 +1,54 @@
 import argparse
+import hmac
 import json
 import os
+import re
 import subprocess
 import sys
 import threading
 import time
+import urllib.error
+import urllib.request
 import webbrowser
 from dataclasses import replace
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from . import autotune, recorder
+from . import autotune, gateway, recorder
 from .adb_util import get_resource_root
 from .benchmark import telemetry
-from .client import Client
+from .client import Client, NoRedirect
 from .cluster import ClusterManager
 from .config import Config, EdgeError
 from .discovery import DeviceInfo
 from .models import manifest
 from .router import InferenceRouter, NoReadyWorkerError, WorkerUnavailableError
+from .rpc_cluster import (
+    RpcClusterManager,
+    classify_gguf,
+    detect_mac_memory,
+    estimate_kv_cache_mib,
+    scan_models,
+    status_dict,
+)
+from .rpc_constants import (
+    COORDINATOR_PORT,
+    MIN_FREE_STORAGE_MIB,
+    MIN_SAFE_PHONE_RAM_MIB,
+    join_script_sha256_url,
+    join_script_url,
+    resolve_llama_commit,
+)
 from .scheduler import add_custom_model, merged_local_models, remove_custom_model
+
+_RPC_SERIAL_RE = re.compile(r"^[A-Za-z0-9._:-]{1,64}$")
+_RPC_CLUSTER_GET_ROUTES = frozenset(
+    {"/api/cluster/devices", "/api/cluster/models", "/api/cluster/status"}
+)
+_RPC_CLUSTER_POST_ROUTES = frozenset(
+    {"/api/cluster/push-worker", "/api/cluster/start", "/api/cluster/stop"}
+)
 
 
 MAX_HISTORY_TURNS = 3
@@ -61,6 +90,14 @@ def chat_messages(prompt, history):
     return messages
 
 
+def get_active_inference_base_url(server) -> str:
+    """Return http://127.0.0.1:8083 when RPC cluster is ready/active, else default backend."""
+    rpc_status = server.rpc_cluster.status() if hasattr(server, "rpc_cluster") else {}
+    if rpc_status.get("state") == "ready" or getattr(server, "rpc_active", False):
+        return server.rpc_backend
+    return server.default_backend
+
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *_):
         pass
@@ -91,6 +128,88 @@ class Handler(BaseHTTPRequestHandler):
             return False
         origin = self.headers.get("Origin")
         return origin is None or origin in {"http://" + h for h in allowed}
+
+    def _require_bearer(self) -> bool:
+        auth = self.headers.get("Authorization", "")
+        if not auth.startswith("Bearer "):
+            self.send(401, {"error": "Bearer token required"})
+            return False
+        token = auth[7:].strip()
+        expected = self.server.client.config.key
+        if not token or not hmac.compare_digest(token, expected):
+            self.send(401, {"error": "Invalid bearer token"})
+            return False
+        return True
+
+    def _validate_cluster_model_path(self, raw_path: object):
+        if not isinstance(raw_path, str) or not raw_path.strip():
+            raise EdgeError("model_path is required")
+        candidate = raw_path.strip()
+        if ".." in Path(candidate).parts:
+            raise EdgeError("model_path must not contain '..'")
+        if not candidate.lower().endswith(".gguf"):
+            raise EdgeError("model_path must end in .gguf")
+        real_path = Path(os.path.realpath(os.path.expanduser(candidate)))
+        allowed_roots = [
+            Path(os.path.realpath(Path.home() / "models")),
+            Path(os.path.realpath(Path.home() / "Models")),
+        ]
+        if not any(real_path.is_relative_to(root) for root in allowed_roots):
+            raise EdgeError("model_path must resolve inside ~/models or ~/Models")
+        if not real_path.is_file():
+            raise EdgeError("model_path does not exist")
+        classified = classify_gguf(real_path)
+        if not classified.launchable:
+            why = classified.reason or classified.kind
+            raise EdgeError(f"Model {classified.name} is not launchable ({why})")
+        return classified
+
+    def _proxy_openai_request(self, method: str, path: str, body: bytes | None = None):
+        target_base = get_active_inference_base_url(self.server)
+        if not path.startswith("/") or path.startswith("//"):
+            self.send(400, {"error": "Invalid request target"})
+            return
+        url = target_base.rstrip("/") + path
+        headers = {}
+        if "Content-Type" in self.headers:
+            headers["Content-Type"] = self.headers["Content-Type"]
+        is_rpc = target_base == self.server.rpc_backend
+        if not is_rpc:
+            headers["Authorization"] = f"Bearer {self.server.client.config.key}"
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
+        req = urllib.request.Request(url, data=body, method=method, headers=headers)
+        proxy_timeout = max(self.server.client.config.timeout, 120.0)
+        try:
+            with opener.open(req, timeout=proxy_timeout) as resp:
+                ctype = resp.headers.get("Content-Type", "application/json")
+                if "text/event-stream" in ctype.lower():
+                    self.send_response(resp.status)
+                    self.send_header("Content-Type", ctype)
+                    self.send_header("Cache-Control", "no-store")
+                    self.send_header("X-Content-Type-Options", "nosniff")
+                    self.send_header("Connection", "close")
+                    self.end_headers()
+                    for line in resp:
+                        self.wfile.write(line)
+                        self.wfile.flush()
+                    return
+                raw = resp.read()
+                self.send_response(resp.status)
+                self.send_header("Content-Type", ctype)
+                self.send_header("Content-Length", str(len(raw)))
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("X-Content-Type-Options", "nosniff")
+                self.end_headers()
+                self.wfile.write(raw)
+        except urllib.error.HTTPError as err:
+            raw = err.read()
+            self.send_response(err.code)
+            self.send_header("Content-Type", err.headers.get("Content-Type", "application/json"))
+            self.send_header("Content-Length", str(len(raw)))
+            self.end_headers()
+            self.wfile.write(raw)
+        except (OSError, urllib.error.URLError) as err:
+            self.send(502, {"error": f"Upstream proxy error: {err}"})
 
     def do_GET(self):
         if not self.local_request():
@@ -150,8 +269,16 @@ class Handler(BaseHTTPRequestHandler):
                 f"edge-evidence.{kind}",
             )
         elif self.path == "/api/status":
+            active_url = get_active_inference_base_url(self.server)
+            is_rpc = active_url == self.server.rpc_backend
+            rpc_status = self.server.rpc_cluster.status() if is_rpc else {}
             try:
-                client = self.server.status_client
+                if is_rpc:
+                    client = Client(
+                        replace(self.server.status_client.config, base=active_url, timeout=3.0)
+                    )
+                else:
+                    client = self.server.status_client
                 health = client.health()
                 models = client.models()
                 try:
@@ -159,10 +286,25 @@ class Handler(BaseHTTPRequestHandler):
                     metrics = "available"
                 except EdgeError:
                     metrics = "unavailable"
-                simulated = health.get("simulated", False)
+                simulated = bool(health.get("simulated", False))
+                active_model = (
+                    rpc_status.get("model") or Path(models[0]).name if is_rpc else models[0]
+                )
+                worker_label = None
+                rpc_devs = []
+                if is_rpc:
+                    rpc_devs = rpc_status.get("devices") or [
+                        f"RPC{i}" for i in range(len(rpc_status.get("forwards", [])))
+                    ]
+                    phone_count = rpc_status.get("phone_count") or sum(
+                        1 for d in rpc_devs if d.startswith("RPC")
+                    )
+                    dev_str = ", ".join(rpc_devs) if rpc_devs else "RPC0"
+                    plural = "phone" if phone_count == 1 else "phones"
+                    worker_label = f"RPC Cluster ({phone_count} {plural}: {dev_str})"
                 with self.server.state_lock:
                     if (
-                        self.server.stats["model"] != models[0]
+                        self.server.stats["model"] != active_model
                         or self.server.stats["simulated"] != simulated
                     ):
                         self.server.stats.update(
@@ -170,10 +312,17 @@ class Handler(BaseHTTPRequestHandler):
                         )
                     self.server.stats.update(
                         connected=True,
-                        model=models[0],
+                        model=active_model,
                         simulated=simulated,
                         metrics=metrics,
+                        worker_label=worker_label,
+                        rpc_active=is_rpc,
+                        rpc_topology=rpc_devs,
                     )
+                    if is_rpc:
+                        self.server.stats["execution_mode"] = (
+                            "SIMULATED" if simulated else "REAL_DEVICE"
+                        )
             except EdgeError as e:
                 with self.server.state_lock:
                     self.server.stats.update(
@@ -182,6 +331,9 @@ class Handler(BaseHTTPRequestHandler):
                         execution_mode=None,
                         latency_s=None,
                         tokens_per_second=None,
+                        worker_label=None,
+                        rpc_active=is_rpc,
+                        rpc_topology=[],
                     )
                     self.server.stats["error_count"] += 1
             with self.server.state_lock:
@@ -193,6 +345,16 @@ class Handler(BaseHTTPRequestHandler):
             output["dashboard_uptime_s"] = time.monotonic() - self.server.started
             output["server_uptime_s"] = None  # Never substitute dashboard uptime for server uptime.
             self.send(200, output)
+        elif path == "/api/session-token":
+            self.send(200, {"token": self.server.client.config.key})
+        elif path in _RPC_CLUSTER_GET_ROUTES:
+            if not self._require_bearer():
+                return
+            self._handle_rpc_cluster_get(path)
+        elif path == "/v1/models":
+            if not self._require_bearer():
+                return
+            self._proxy_openai_request("GET", path)
         elif self.path == "/api/cluster":
             self.server.cluster.refresh()
             snap = self.server.cluster.snapshot()
@@ -201,6 +363,177 @@ class Handler(BaseHTTPRequestHandler):
             self.send(200, snap)
         else:
             self.send(404, {"error": "Not found"})
+
+    def _handle_rpc_cluster_get(self, path: str):
+        rpc = self.server.rpc_cluster
+        if path == "/api/cluster/devices":
+            phones = rpc.discover_phones()
+            mac_mem = detect_mac_memory()
+            self.send(
+                200,
+                {
+                    "devices": [status_dict(p) for p in phones],
+                    "mac_memory": mac_mem,
+                    "min_free_storage_mib": MIN_FREE_STORAGE_MIB,
+                    "min_safe_phone_ram_mib": MIN_SAFE_PHONE_RAM_MIB,
+                },
+            )
+        elif path == "/api/cluster/models":
+            models = scan_models()
+            items = []
+            for m in models:
+                _, kv_mode = estimate_kv_cache_mib(m.metadata, 2048)
+                items.append(
+                    {
+                        "path": m.path,
+                        "name": m.name,
+                        "size_bytes": m.size_bytes,
+                        "size_mib": m.size_mib,
+                        "architecture": m.architecture,
+                        "quant": m.metadata.file_type if m.metadata else None,
+                        "kind": m.kind,
+                        "launchable": m.launchable,
+                        "kv_estimate_mode": kv_mode,
+                        "mmproj_path": m.mmproj_path,
+                        "reason": m.reason,
+                    }
+                )
+            self.send(200, {"models": items})
+        elif path == "/api/cluster/status":
+            st = rpc.status()
+            raw_override = os.environ.get("JUNKYARD_LLAMA_COMMIT")
+            commit_override = None
+            if raw_override:
+                try:
+                    commit_override = resolve_llama_commit(raw_override)
+                except ValueError:
+                    commit_override = None
+            st["rpc_active"] = self.server.rpc_active
+            st["commit_override"] = commit_override
+            st["topology"] = [
+                {
+                    "device_id": f"RPC{idx}",
+                    "serial": fwd["serial"],
+                    "local_port": fwd["local_port"],
+                }
+                for idx, fwd in enumerate(st.get("forwards", []))
+            ]
+            st["pooled_ram"] = getattr(self.server, "rpc_pooled_ram", None)
+            st["kv_estimate_mode"] = getattr(self.server, "rpc_kv_mode", None)
+            self.send(200, st)
+
+    def _handle_rpc_cluster_post(self, path: str):
+        try:
+            body = self._read_json_body()
+        except (ValueError, TypeError):
+            self.send(400, {"error": "Invalid JSON request body"})
+            return
+
+        rpc = self.server.rpc_cluster
+        try:
+            if path == "/api/cluster/push-worker":
+                serial = body.get("serial")
+                if not isinstance(serial, str) or not _RPC_SERIAL_RE.fullmatch(serial):
+                    raise EdgeError("Invalid device serial")
+                remote_path = rpc.push_join_script(serial)
+                raw_override = os.environ.get("JUNKYARD_LLAMA_COMMIT")
+                commit_arg = ""
+                if raw_override:
+                    validated = resolve_llama_commit(raw_override)
+                    commit_arg = f" --commit {validated}"
+                usb_cmd = f"bash {remote_path}{commit_arg}"
+                net_cmd = (
+                    f"curl -fsSLO {join_script_url()} && "
+                    f"curl -fsSLO {join_script_sha256_url()} && "
+                    f"sha256sum -c join-rpc-phone.sh.sha256 && "
+                    f"bash join-rpc-phone.sh{commit_arg}"
+                )
+                self.send(
+                    200,
+                    {
+                        "pushed": True,
+                        "serial": serial,
+                        "remote_path": remote_path,
+                        "usb_command": usb_cmd,
+                        "network_command": net_cmd,
+                    },
+                )
+                return
+
+            if path == "/api/cluster/start":
+                classified = self._validate_cluster_model_path(body.get("model_path"))
+                serials = body.get("serials")
+                if not isinstance(serials, list) or not serials:
+                    raise EdgeError("serials must be a non-empty list")
+                for s in serials:
+                    if not isinstance(s, str) or not _RPC_SERIAL_RE.fullmatch(s):
+                        raise EdgeError(f"Invalid device serial: {s!r}")
+
+                ctx_size = body.get("ctx_size", 2048)
+                if type(ctx_size) is not int or ctx_size not in (1024, 2048):
+                    raise EdgeError("ctx_size must be 1024 or 2048")
+
+                include_mac_gpu = body.get("include_mac_gpu", False)
+                if not isinstance(include_mac_gpu, bool):
+                    raise EdgeError("include_mac_gpu must be a boolean")
+
+                tensor_split = body.get("tensor_split")
+                expected_len = len(serials) + (1 if include_mac_gpu else 0)
+                if tensor_split is not None:
+                    if (
+                        not isinstance(tensor_split, list)
+                        or len(tensor_split) != expected_len
+                        or any(type(x) is not int or x <= 0 for x in tensor_split)
+                    ):
+                        raise EdgeError(
+                            f"tensor_split must be {expected_len} positive integers"
+                        )
+
+                discovered = {p.serial: p for p in rpc.discover_phones()}
+                selected_workers = []
+                for s in serials:
+                    phone = discovered.get(s)
+                    if phone is None:
+                        raise EdgeError(f"Device {s} is not connected")
+                    if phone.insufficient_ram or phone.safe_ram_mib < MIN_SAFE_PHONE_RAM_MIB:
+                        raise EdgeError(
+                            f"Device {s} has insufficient safe RAM ({phone.safe_ram_mib} MiB)"
+                        )
+                    selected_workers.append(phone)
+
+                # Mutual exclusion: stop Single-Phone / legacy cluster before starting RPC cluster
+                self.server.router.stop_active_inference()
+                self.server.cluster.teardown_all()
+
+                _, kv_mode = estimate_kv_cache_mib(classified.metadata, ctx_size)
+                mac_safe = detect_mac_memory()["safe_mib"] if include_mac_gpu else 0
+                self.server.rpc_pooled_ram = {
+                    "safe_mib": sum(w.safe_ram_mib for w in selected_workers) + mac_safe,
+                    "model_mib": classified.size_mib,
+                }
+                self.server.rpc_kv_mode = kv_mode
+
+                st = rpc.start_cluster(
+                    classified,
+                    selected_workers,
+                    include_mac_gpu=include_mac_gpu,
+                    manual_tensor_split=tensor_split,
+                )
+                self.server.rpc_active = True
+                if self.server.gateway_server is not None:
+                    gateway.set_backend(self.server.gateway_server, self.server.rpc_backend)
+                self.send(202, st)
+                return
+
+            if path == "/api/cluster/stop":
+                st = rpc.stop()
+                self.server.rpc_active = False
+                if self.server.gateway_server is not None:
+                    gateway.set_backend(self.server.gateway_server, self.server.default_backend)
+                self.send(200, st)
+                return
+        except (EdgeError, ValueError, TypeError) as err:
+            self.send(400, {"error": str(err)})
 
     def _pick_gguf_path(self):
         if os.environ.get("JUNKYARD_HEADLESS") == "1":
@@ -282,6 +615,13 @@ class Handler(BaseHTTPRequestHandler):
                 cluster.recalculate_plan()
                 self.send(200, cluster.snapshot())
             elif self.path == "/api/cluster/form":
+                if self.server.rpc_active:
+                    self.server.rpc_cluster.stop()
+                    self.server.rpc_active = False
+                    if self.server.gateway_server is not None:
+                        gateway.set_backend(
+                            self.server.gateway_server, self.server.default_backend
+                        )
                 selected = cluster.selected_devices()
                 has_real = any(not d.simulated for d in selected)
                 async_default = has_real
@@ -370,6 +710,24 @@ class Handler(BaseHTTPRequestHandler):
             self.send(400, {"error": str(err)})
 
     def do_POST(self):
+        if self.path in _RPC_CLUSTER_POST_ROUTES:
+            if not self.local_request():
+                self.send(403, {"error": "Local origin required"})
+                return
+            if not self._require_bearer():
+                return
+            self._handle_rpc_cluster_post(self.path)
+            return
+        if self.path == "/v1/chat/completions":
+            if not self.local_request():
+                self.send(403, {"error": "Local origin required"})
+                return
+            if not self._require_bearer():
+                return
+            size = int(self.headers.get("Content-Length", "0"))
+            body = self.rfile.read(size) if size > 0 else b""
+            self._proxy_openai_request("POST", self.path, body)
+            return
         # Require browser Origin; no CORS, no credentials sent to a browser.
         if not self.local_request() or not self.headers.get("Origin"):
             self.send(403, {"error": "Same-origin browser request required"})
@@ -417,8 +775,10 @@ class Handler(BaseHTTPRequestHandler):
         if type(max_tokens) is not int or not 1 <= max_tokens <= 512:
             self.send(400, {"error": "Max generated tokens must be an integer from 1 to 512"})
             return
+        active_url = get_active_inference_base_url(self.server)
+        is_rpc = active_url == self.server.rpc_backend
         cluster_snap = self.server.cluster.snapshot()
-        use_cluster_router = bool(
+        use_cluster_router = (not is_rpc) and bool(
             cluster_snap.get("active_workers") or cluster_snap.get("provisions")
         )
         if use_cluster_router and not self.server.router.get_ready_workers():
@@ -429,7 +789,27 @@ class Handler(BaseHTTPRequestHandler):
             self.send(429, {"error": "One request at a time; wait for the current response"})
             return
         try:
-            if use_cluster_router:
+            if is_rpc:
+                rpc_timeout = max(self.server.client.config.timeout, 120.0)
+                rpc_client = Client(
+                    Config(active_url, self.server.client.config.key, rpc_timeout)
+                )
+                rpc_client.observation_context = {
+                    "execution_mode": "REAL_DEVICE",
+                    "mode_source": "rpc_cluster",
+                }
+                if body.get("stream") is True:
+                    self.stream_chat(
+                        messages,
+                        max_tokens,
+                        body.get("alternate") is True,
+                        client_override=rpc_client,
+                    )
+                else:
+                    result = rpc_client.chat(prompt, max_tokens=max_tokens)
+                    self.update_stats(result)
+                    self.send(200, result)
+            elif use_cluster_router:
                 if body.get("stream") is True:
                     self._stream_router_sse(
                         messages, max_tokens, body.get("alternate") is True
@@ -538,7 +918,7 @@ class Handler(BaseHTTPRequestHandler):
                 error=None,
             )
 
-    def stream_chat(self, messages, max_tokens, alternate):
+    def stream_chat(self, messages, max_tokens, alternate, client_override=None):
         self.send_response(200)
         self.send_header("Content-Type", "application/x-ndjson")
         self.send_header("Cache-Control", "no-store")
@@ -550,7 +930,8 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(json.dumps({"type": kind, **fields}).encode() + b"\n")
             self.wfile.flush()
 
-        result = self.server.client.stream_chat(
+        target_client = client_override or self.server.client
+        result = target_client.stream_chat(
             messages, max_tokens, self.connection, emit, alternate
         )
         self.update_stats(result)
@@ -577,11 +958,20 @@ def build_server(config, port=8090):
         error_count=0,
         error=None,
         metrics="unknown",
+        worker_label=None,
+        rpc_active=False,
+        rpc_topology=[],
     )
     server.state_lock = threading.Lock()
     server.inference_lock = threading.Lock()
     server.cluster = ClusterManager()
     server.router = InferenceRouter(server.cluster)
+    server.rpc_cluster = RpcClusterManager()
+    server.rpc_active = False
+    server.rpc_backend = f"http://127.0.0.1:{COORDINATOR_PORT}"
+    server.default_backend = config.base
+    server.gateway_server = None
+    server.get_active_inference_base_url = lambda: get_active_inference_base_url(server)
     return server
 
 

@@ -2043,3 +2043,81 @@ td {
   color: #fbbf24;
   border: 1px solid rgba(245, 158, 11, 0.35);
 }
+
+/* Multi-Phone RPC Cluster Mode */
+.rpc-mode-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.rpc-mode-segmented {
+  display: inline-flex;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 3px;
+  gap: 4px;
+}
+.rpc-mode-btn {
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+  padding: 6px 14px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.rpc-mode-btn.active {
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow-sm);
+}
+.rpc-toggle-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--text);
+  cursor: pointer;
+}
+.rpc-ram-meter-wrap {
+  margin: 12px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.rpc-ram-meter-label {
+  display: flex;
+  justify-content: space-between;
+  font-size: 13px;
+}
+.rpc-ram-meter-track {
+  width: 100%;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  overflow: hidden;
+}
+.rpc-ram-meter-fill {
+  height: 100%;
+  width: 0%;
+  background: var(--accent, #0b57d0);
+  transition: width 180ms ease;
+}
+.rpc-ram-meter-fill.over {
+  background: var(--danger, #dc2626);
+}
+.rpc-ready-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--muted);
+}
+.rpc-ready-dot.online {
+  background: var(--success, #16a34a);
+}
